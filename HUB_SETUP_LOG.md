@@ -161,3 +161,8 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Who:** Client admin sets the secrets; the operator opens the pull request and reads the job summary.
 - **Why:** It proves the credentials and the full-pull logic against the real ERP without any secret or data reaching a laptop, a log or the repo.
 - **Status:** Workflow added 12/11. First run happens when the Session 2 pull request is opened.
+
+### 17. Live BisTrack connection test (Session 2 result)
+- **What:** Open the PR; the `bistrack-connection-test` workflow runs with the repository secrets and prints only booleans, HTTP status codes, row counts and column names. Check: login succeeds, each SmartView pages to a short last page, the oversized-pull guard fails clearly.
+- **Lesson:** BisTrack's SmartView `TotalCount` equals the page size, not the total; never use it alone to decide a pull is complete. Name secrets for what they hold (client secret vs base URL).
+- **Status:** 12/11: login OK, 894 complete (8,959 rows), oversized guard PASS, 845 returns null (pending Hugh).

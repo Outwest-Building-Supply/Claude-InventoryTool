@@ -102,3 +102,10 @@ Graham reviews the Session 6 pull request. The workflow runs for the first time 
 
 - Vercel project `claude-inventorytool` created in the `outwest-building-supply` team and connected to this GitHub repository (Hugh added the repo to the Vercel GitHub app; Graham is a team Member).
 - Production deploys from `main` are stopped with an Ignored Build Step (`[ "$VERCEL_ENV" = "production" ]`, which exits 0 on production and so skips the build). Preview builds for branches and pull requests are allowed. Checked: 0 deployments of any kind exist; no app is deployed.
+
+## Session 2 live connection test results (GitHub Actions, 2026-12-11, counts only)
+
+- Login: works with the user login, using the value stored in the `BISTRACK_API_BASE_URL` secret as the client secret (that secret is not a URL). Application login with the password: HTTP 400.
+- SmartView 894 (all yards, blank filters): 8,959 rows in 18 pages (last page 459 of 500), 5 yards, 4,700 distinct product codes; W1 and LSF25 present. BisTrack's TotalCount reports 500 (the page size), so it can't be used as the total; the client pages until a short page instead. Row count still to be confirmed against BisTrack by Hugh.
+- Oversized pull (max_rows 10): fails clearly with PullTooLargeError, no data returned. PASS.
+- SmartView 845: FAIL twice. The API returns HTTP 200 with JSON `null` (blank Branch filter). Stopped per the two-failures rule. Needs Hugh: 845's filter names and whether the planner's API user can run 845.
