@@ -1,0 +1,102 @@
+# Tenexity App Hub Setup Log
+
+This is the setup script for a Tenexity App Hub. It records every account, setting and step, so the same setup can be repeated for another client. Placeholders like `<CLIENT_ORG>` appear next to the Outwest values.
+
+| Placeholder | Outwest value |
+|---|---|
+| `<CLIENT_ORG>` (GitHub organization) | `Outwest-Building-Supply` |
+| `<OPERATOR_GITHUB>` | `graham-ship-it` |
+| `<REPO>` | `Claude-InventoryTool` |
+| `<SUPABASE_REF>` | `uftdmvotayinntcatudf` |
+| `<VERCEL_TEAM>` | `outwest-building-supply` |
+| `<OPERATOR_MACHINE>` | Graham's Mac mini |
+| `<LOCAL_PATH>` | `~/Developer/outwest/replenishment-planner` |
+
+## Steps
+
+### 1. Client creates the GitHub organization
+- **What:** Client creates a GitHub organization (`<CLIENT_ORG>` = Outwest-Building-Supply) and adds the operator (`<OPERATOR_GITHUB>` = graham-ship-it) as a member.
+- **Where:** https://github.com/organizations/new, then https://github.com/orgs/<CLIENT_ORG>/people
+- **Who:** Client admin.
+- **Why:** The client owns the code and its history from day one.
+- **Status:** Done 12/11.
+
+### 2. Client creates the Supabase project
+- **What:** Client creates a Supabase project (`<SUPABASE_REF>` = uftdmvotayinntcatudf) in its own Supabase organization and invites the operator.
+- **Where:** https://supabase.com/dashboard, organization settings, Team.
+- **Who:** Client admin.
+- **Why:** The client owns the database and its data.
+- **Status:** Invitation done 12/11. Access for the operator's CLI login and connector is still pending (they only see the Tenexity organization).
+
+### 3. Client creates the Vercel team
+- **What:** Client creates a Vercel team (`<VERCEL_TEAM>` = outwest-building-supply) and adds the operator.
+- **Where:** https://vercel.com/teams/create, then team settings, Members.
+- **Who:** Client admin.
+- **Why:** The client owns any hosting and preview builds.
+- **Status:** Done 12/11. Connector access is pending.
+
+### 4. Repository
+- **What:** Use the existing, empty private repository (`<REPO>` = Claude-InventoryTool) instead of creating a new one. Clone it on the operator machine (`<OPERATOR_MACHINE>`) to `<LOCAL_PATH>`.
+- **Where:** https://github.com/<CLIENT_ORG>/<REPO>
+- **Who:** Operator.
+- **Why:** One repository holds all code, rules and history for the tool.
+- **Status:** Done 12/11.
+
+### 5. Empty repository handling
+- **What:** Create `main` with ONE empty commit and push it, so pull requests have a base branch: `git commit --allow-empty -m "Initial commit"` (no files). Nothing else goes to `main` directly.
+- **Where:** Operator machine, in `<LOCAL_PATH>`.
+- **Who:** Operator.
+- **Why:** A pull request needs a base branch. Starting `main` empty means every real file arrives through a reviewed pull request.
+- **Status:** Done 12/11.
+
+### 6. Work branch and source files
+- **What:** Create the work branch `session-1-foundation`. Copy the client's existing source files unchanged into `original/`, excluding `.xls` and `.xlsx` files (those stay on SharePoint).
+- **Where:** Operator machine, in `<LOCAL_PATH>`.
+- **Who:** Operator.
+- **Why:** Keeps an exact historical reference of the old tool inside the repository.
+- **Status:** Done 12/11 (22 files copied, 5 spreadsheets excluded).
+
+### 7. Foundation documents
+- **What:** Write `README.md`, `CLAUDE.md`, `STATUS.md` and `HUB_SETUP_LOG.md`. Open a pull request to `main` for the operator's review.
+- **Where:** Operator machine; pull request at https://github.com/<CLIENT_ORG>/<REPO>/pulls
+- **Who:** Claude Code writes; operator reviews and approves.
+- **Why:** Anyone (person or Claude) starting work can see what the tool is, the rules and the current status.
+- **Status:** Documents written 12/11. Pull request pending.
+
+### 8. Supabase link
+- **What:** `supabase/README.md` records the project ref. Run `supabase link --project-ref <SUPABASE_REF>` once the operator's CLI login can see the project. Create no tables.
+- **Where:** Operator machine, in `<LOCAL_PATH>`.
+- **Who:** Operator.
+- **Why:** Lets migrations be written and checked against the right project.
+- **Status:** Ref recorded 12/11. Link pending (step 2 access).
+
+### 9. Vercel
+- **What:** To do:
+  1. Add the repository to the Vercel GitHub app's allowed repositories on the client organization: https://github.com/organizations/<CLIENT_ORG>/settings/installations
+  2. Grant the operator's Vercel connector access to the client team.
+  3. Import the repository into the client team with preview builds only (no production deploy, no app).
+- **Where:** GitHub organization settings; https://vercel.com/<VERCEL_TEAM>
+- **Who:** Client admin (step 9.1 if the operator lacks org admin rights); operator for 9.2 and 9.3.
+- **Why:** Preview builds for pull requests, kept inside the client's own Vercel team.
+- **Status:** Pending.
+
+### 10. Claude Code MCP check on the operator machine
+- **What:** Confirm which Claude Code MCP connections work. GitHub plugin MCP: connected. Supabase and Vercel plugin MCPs: need authentication.
+- **Where:** Claude Code on `<OPERATOR_MACHINE>` (`/mcp`).
+- **Who:** Operator.
+- **Why:** Claude Code needs the right connections, and only those, to work in the client's systems.
+- **Status:** GitHub done. Supabase and Vercel pending Graham's decision.
+
+## Rules for operators
+
+Get explicit approval from Graham (and the client where it affects them) before any of these:
+
+- Merging anything into `main`.
+- Applying a database migration.
+- Any production deploy.
+- Sending any message to the client.
+- Deleting files, tables, branches or projects.
+- Changing access, permissions or billing on any account.
+- Installing packages, tools, apps or integrations.
+
+Never store a secret (password, key or token) in the repository, logs or this document.
