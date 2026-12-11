@@ -27,14 +27,17 @@ Exists today:
 - `original/`: Max's files, unchanged. Read only.
 - `rules/` (Session 5): rules as CSV tables, plus `rule_inventory.csv` (coverage map). See `rules/README.md`.
 - `docs/questions-for-max.md` (Session 5): open questions for Max and the email draft.
-- `scripts/`: `build_rules_seed.py` (CSV to seed migration) and the one-time Session 5 converter.
+- `docs/test-status.md` (Session 6): generated pass/fail table for the error tests, plus the named decisions they wait on.
+- `planner/` (Session 6): `checks.py` holds the check API the error tests call. Every check is a stub (NotImplementedError) until Session 7.
+- `scripts/`: `build_rules_seed.py` (CSV to seed migration), `test_report.py` (error test table) and the one-time Session 5 converter.
 - `supabase/`: project note and `supabase/migrations/` (written as files; applied only with Graham's approval).
-- `tests/`: stdlib unittest tests (Session 5 table integrity; Session 6 adds one per past error).
+- `tests/`: stdlib unittest tests (Session 5 table integrity; Session 6 one test per past error).
+- `.github/workflows/tests.yml` (Session 6): runs the tests on every pull request and push to `main`.
 
 Planned:
 
 - `connector/` or `bistrack/` (Session 2): read-only BisTrack API connection.
-- `.github/workflows/` (Session 3): checks on every pull request.
+- More workflows (Session 3): secrets and the BisTrack test pull.
 
 ## Running tests
 
@@ -43,4 +46,6 @@ Tests live in `tests/` and use the standard library `unittest` module (pytest is
 - Run them with: `python3 -m unittest discover -s tests -v`
 - `tests/test_rules_tables.py` (Session 5) checks the integrity of the rules tables: common columns, dates, status values, question references, inventory coverage, CSV headers vs the migration, and that the seed file is up to date.
 - After editing any `rules/*.csv`, regenerate the seed with `python3 scripts/build_rules_seed.py`, then run the tests.
-- Session 6 adds one test for every past error. GitHub Actions will run the tests on every pull request (Session 3).
+- `tests/test_errors.py` (Session 6) has one test per 12/7 error (`test_error_01_...` to `test_error_13_...`) plus `test_error_14_stocked_y_zero_minmax_flagged`. They call `planner/checks.py` and fail with NotImplementedError until Session 7 builds each check. Never skip or weaken one to make it pass; build the check. Tests whose final answer waits on Max or Hugh carry `@needs_decision(...)` and still fail.
+- `python3 scripts/test_report.py` prints the error-test table (PASS / FAIL (not implemented) / FAIL (other)); `--write` regenerates `docs/test-status.md`; `--counts` prints one line (`total=N pass=N not_implemented=N other=N`); `--fail-on-other` exits 1 if any error test is FAIL (other). Rerun it with `--write` whenever a check or test changes.
+- GitHub Actions (`.github/workflows/tests.yml`) runs on every pull request and push to `main` in three steps: (1) "Required tests" runs every `tests/test_*.py` module except `test_errors.py` (computed, so new test files join automatically) and fails the job on any failure; (2) "Session 6 error tests" runs `tests.test_errors` with `continue-on-error`, so the Session 7 stubs don't turn the check red; (3) "Error test report" writes the table to the job summary, adds a `Session 6 to-do` warning annotation with the real counts, and fails the job if any error test is FAIL (other). So the check is green while the only error-test failures are "not implemented", and red on any real breakage.
