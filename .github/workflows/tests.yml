@@ -1,0 +1,40 @@
+name: tests
+
+# Runs every test on each pull request and on pushes to main. Stdlib unittest
+# only: nothing installed, no secrets, no network, nothing uploaded.
+#
+# EXPECTED TO FAIL for now: tests/test_errors.py has one test per 12/7 error and
+# the checks they call (planner/checks.py) are Session 7 work. Until those
+# checks are built this job is allowed to fail. The job summary shows which
+# error tests pass; the failing list is the to-do list. The rules-table tests
+# (Session 5) must keep passing.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Rules-table tests (must pass)
+        run: python3 -m unittest tests.test_rules_tables -v
+
+      - name: All tests (error tests fail until Session 7)
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Error test report
+        if: always()
+        run: |
+          python3 scripts/test_report.py
+          python3 scripts/test_report.py --markdown >> "$GITHUB_STEP_SUMMARY"

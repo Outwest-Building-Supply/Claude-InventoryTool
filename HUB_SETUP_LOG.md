@@ -101,6 +101,20 @@ This is the setup script for a Tenexity App Hub. It records every account, setti
 - **Why:** Rules become data that code can check, every value traceable to its source, and every disagreement goes to the person who decides.
 - **Status:** Done 12/11 (files only). Migrations NOT applied (waiting on Graham's approval). Supabase branching is not enabled on `<SUPABASE_REF>` (branches list empty), so no preview-branch test yet. 22 questions pending with Max.
 
+### 12. One test per past error, run on every pull request (Session 6)
+- **What:** Turn every past error into an automated test before the checks that fix them exist:
+  1. Work on a branch (`session-6-error-tests`). Read the project docs, the decision record (its list of past errors), the check gate in the rulebook, the old check script, the rules tables and the open questions.
+  2. Create a minimal planner package (`planner/checks.py`) with one clearly named check function per error. Each is a stub that raises `NotImplementedError("Session 7: <what>")`, with a docstring saying what it must do. Shared result types (`Finding`, `CheckResult`, `PullIncompleteError`) live there too.
+  3. Write `tests/test_errors.py` (stdlib `unittest`): one test per error (`test_error_NN_<name>`), plus any extra test the client asked for. Each test builds a tiny fixture from real items and numbers in the client's own sources and cites the source in a comment, reads the rules tables where the rule already exists (active rows only; open-question rows are asserted to be open and never used as answers), calls the check and asserts the correct outcome.
+  4. Where a test's final answer waits on a client decision, mark it with `@needs_decision("<question or named decision>")`. It still runs and still fails; it is never skipped.
+  5. Add `scripts/test_report.py` (stdlib): runs the error tests and prints test, error number and PASS / FAIL (not implemented) / FAIL (other), plus a total. `--write` writes `docs/test-status.md` (item codes and counts only, no customer names) with the named decisions; `--markdown` prints the same for the CI job summary.
+  6. Add `.github/workflows/tests.yml`: on `pull_request` and push to `main`, `ubuntu-latest`, `actions/setup-python`, run the rules-table tests, then `python3 -m unittest discover -s tests -v`, then the report into `$GITHUB_STEP_SUMMARY` (`if: always()`). No secrets, no uploads, read-only permissions. A comment says the job is expected to fail until the checks are built.
+  7. Run the tests and `python3 scripts/test_report.py --write`; keep the generated `docs/test-status.md` in the pull request as the current to-do list. Update the project docs (CLAUDE.md, README.md, STATUS.md).
+- **Where:** Operator machine, in `<LOCAL_PATH>`. No network calls, no database calls, nothing installed.
+- **Who:** Claude Code builds; operator reviews the pull request.
+- **Why:** Every past error becomes a test that cannot quietly come back. The failing list is the build list for the next session, and it shows on every pull request.
+- **Status:** Done 12/11. 14 tests, all FAIL (not implemented) as expected. Two wait on named decisions (see `docs/test-status.md`). Workflow added; it first runs when the pull request is opened.
+
 ## Rules for operators
 
 Get explicit approval from Graham (and the client where it affects them) before any of these:
@@ -114,3 +128,17 @@ Get explicit approval from Graham (and the client where it affects them) before 
 - Installing packages, tools, apps or integrations.
 
 Never store a secret (password, key or token) in the repository, logs or this document.
+
+### 13. Apply approved migrations to production (Session 5 example)
+- **What:** After the operator approves, run `supabase migration list --linked`, then `supabase db push --linked` from `<LOCAL_PATH>`. Verify read-only with `supabase db query --linked` (table list, row level security flag, row counts vs the CSVs) and `supabase db advisors --linked --type security`.
+- **Where:** Operator machine, in `<LOCAL_PATH>`.
+- **Who:** Operator, only after Graham's explicit yes for the specific migration files.
+- **Why:** Rules tables must exist before the planner can read them; the checks catch a bad load.
+- **Status:** Done 12/11 for 2 migrations; 14 tables, counts match, no security advisories.
+
+### 14. Vercel project with no production deploys
+- **What:** (1) `vercel project add <project> --scope <VERCEL_TEAM>`. (2) Set the Ignored Build Step before connecting Git: `vercel api /v9/projects/<project> -X PATCH --input <json with commandForIgnoringBuildStep = [ "$VERCEL_ENV" = "production" ]> --scope <VERCEL_TEAM>` (note: pass `--scope`, not a `teamId=` query, or the CLI hits your default team). (3) In a scratch folder outside the repo: `vercel link --yes --project <project> --scope <VERCEL_TEAM>` then `vercel git connect <repo URL> --yes`. (4) Verify read-only: project exists in the team, `link` shows the repo, zero deployments.
+- **Where:** Operator machine. Prerequisite: client org owner added the repo to the Vercel GitHub app (https://github.com/organizations/<CLIENT_ORG>/settings/installations).
+- **Who:** Operator, after Graham's yes.
+- **Why:** Preview builds only; no planner app on Vercel until Graham approves after Phase 2.
+- **Status:** Done 12/11 (project `claude-inventorytool`, 0 deployments).
