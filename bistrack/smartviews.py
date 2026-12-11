@@ -56,10 +56,24 @@ def default_filters(smartview_id):
     return dict(sv['default_filters']) if sv else {}
 
 
+# Header names that may hold the branch (yard) code in 894. TODO: confirm with Hugh.
+BRANCH_HEADERS = ('Branch', 'Branch Code', 'BranchCode', 'Branch Name', 'Yard', 'Location')
+
+
 def find_item_code_column(headers):
     """Return (index, header name) of the item-code column, or (None, None)."""
+    return find_column(headers, ITEM_CODE_HEADERS)
+
+
+def find_branch_column(headers):
+    """Return (index, header name) of the branch column, or (None, None)."""
+    return find_column(headers, BRANCH_HEADERS)
+
+
+def find_column(headers, candidates):
+    """Return (index, header name) of the first candidate header present, or (None, None)."""
     norm = [h.replace(' ', '').replace('_', '').lower() for h in headers]
-    for cand in ITEM_CODE_HEADERS:
+    for cand in candidates:
         c = cand.replace(' ', '').replace('_', '').lower()
         if c in norm:
             i = norm.index(c)

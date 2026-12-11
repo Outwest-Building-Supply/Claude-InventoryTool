@@ -8,17 +8,26 @@ Decision (Graham, 2026-12-11): the planner calls BisTrack's hosted API directly 
 
 ### Done
 
-- `bistrack/client.py`: read-only API client (Python standard library only). It has a hard allowlist of three endpoints: POST `/api/authenticate`, POST `/api/authenticate/customer` and POST `/api/businessintelligence/smartview`. Any other path or method raises before any network call. It also allowlists SmartViews 893, 894, 845, 846, 847, 837 and 866. `run_smartview_all` pages through until the rows received equal TotalCount. It raises `IncompletePullError` on a short page, a missing TotalCount, too many rows, or a cut-off or invalid response. It raises `PullTooLargeError` after page 1 when TotalCount is over `max_rows`. A page gets 1 retry on a 5xx error or a timeout, and none on a 4xx. Redirects are never followed.
+- `bistrack/client.py`: read-only API client (Python standard library only). It has a hard allowlist of three endpoints: POST `/api/authenticate`, POST `/api/authenticate/customer` and POST `/api/businessintelligence/smartview`. Any other path or method raises before any network call. It also allowlists SmartViews 893, 894, 845, 846, 847, 837 and 866. `run_smartview_all` pages through until a short page (see the live-run fix below; TotalCount alone is not trusted). It raises `IncompletePullError` on a short page before TotalCount, a missing TotalCount, paging not advancing, the page cap, or a cut-off or invalid response. It raises `PullTooLargeError` when TotalCount or the rows fetched go over `max_rows`. A page gets 1 retry on a 5xx error or a timeout, and none on a 4xx. Redirects are never followed.
 - `bistrack/export.py`: CLI that exports one SmartView to CSV and prints one summary line (counts only). It exits non-zero on any failure and writes no file. It refuses to write inside the repository.
 - `bistrack/smartviews.py`: default filters for each SmartView. 894 sends Branch, Supplier and ProductCode, all `""` (Hugh). 845 sends a blank Branch for all yards. Filter names marked TODO are not yet confirmed with Hugh.
 - `bistrack/connection_test.py` and `.github/workflows/bistrack-connection-test.yml`: the live test. **It runs in GitHub Actions on the pull request** and can also be started by hand. It reports booleans about the base-URL secret, makes up to 3 login attempts (prints status codes only), exports 894 and 845 to runner temp (nothing uploaded), checks row count = TotalCount, checks that W1 and LSF25 appear in 894, and runs the oversized-pull check.
-- `tests/test_bistrack_client.py`: 31 tests against a local fake server, all passing.
+- `tests/test_bistrack_client.py`: 41 tests against a local fake server, all passing.
 - `docs/bistrack-api.md`: plain-English guide.
+
+### First live run findings and follow-up fix (2026-12-11)
+
+- **Auth:** login worked only with `authenticate_user` using `client_secret` = the value in the GitHub secret named `BISTRACK_API_BASE_URL`. **That secret holds the client secret, not a URL.** `authenticate_app` with the password returned HTTP 400. The connection test now tries (a) `BISTRACK_CLIENT_SECRET` if set, then (c) a non-URL `BISTRACK_API_BASE_URL`, then (b); `export.py` also falls back to a non-URL `BISTRACK_API_BASE_URL` as the client secret.
+- **Recommendation (Hugh or Graham):** add a `BISTRACK_CLIENT_SECRET` GitHub secret with the value now in `BISTRACK_API_BASE_URL`, and set `BISTRACK_API_BASE_URL` to the real base URL. The code works with either layout.
+- **TotalCount is not the full total (error 13 seen live):** 894 returned rows=500, TotalCount=500, pages=1 at page size 500; W1 missing, LSF25 present. TotalCount appears to equal the rows in the returned page, so the old check passed a silent cut-off. Fix: `run_smartview_all` now keeps paging while a page has exactly `page_size` rows and stops only on a short page; it reports first and largest TotalCount and `total_count_reliable`; it raises on a page identical to an earlier page (paging not advancing), on more than 2,000 pages, and with `PullTooLargeError` as soon as rows fetched would exceed `max_rows`. PageNumber is 1-based per the spec.
+- **845:** failed with "response is not a JSON object" on page 1. Errors now show HTTP status, content type and the JSON kind (never the body), so the next run tells us more.
+- The connection test now prints per export: rows, first-page TotalCount, `total_count_reliable`, pages, and PASS/FAIL "complete" (last page short); and for 894 the distinct Product Code and Branch counts.
+- **Next:** rerun the connection test workflow. Expect 894 to take several pages and W1 to be present.
 
 ### Open
 
-- **Which credential works.** There is no client-secret secret in GitHub. The first connection-test run on the PR shows which attempt succeeds (a, b or c) and whether `BISTRACK_API_BASE_URL` is a URL. Session 3 then gives that secret a clear name.
-- **Filter names for 845, 893, 837, 846, 847 and 866** (TODO in `bistrack/smartviews.py`): confirm with Hugh. If the 845 export fails on the PR run, the filter name is the first suspect.
+- **Rename the client-secret secret** (see recommendation above).
+- **Filter names for 845, 893, 837, 846, 847 and 866** (TODO in `bistrack/smartviews.py`): confirm with Hugh. 845 failed on the first live run; the filter name is the first suspect.
 - **Item-code header in 894:** found by name (ProductCode and similar). The connection test prints the header it used.
 - **Error test 13 is unchanged.** `tests/test_errors.py` tests `planner.checks.check_pull_complete` on connector text that ends with a truncation note. The API client never produces that text, so the placeholder note does not clearly map to `IncompletePullError`, and the test was left as it was (still FAIL, not implemented). Session 7 can close it, either by building `check_pull_complete` or by pointing that check at `IncompletePullError` (planner/ was not touched in Session 2).
 

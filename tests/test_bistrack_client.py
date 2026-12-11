@@ -87,7 +87,7 @@ class FakeBisTrack:
                     time.sleep(hdrs['sleep'])
                 try:
                     self.send_response(status)
-                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Type', hdrs.get('ctype', 'application/json'))
                     self.send_header('Content-Length', str(hdrs.get('length', len(data))))
                     self.end_headers()
                     self.wfile.write(data)
@@ -276,13 +276,129 @@ class TestPaging(BisTrackTestBase):
             self.client.run_smartview_all(894, {})
         self.assertIn('TotalCount missing', str(cm.exception))
 
-    def test_rows_exceed_total_count_raises(self):
+    def test_rows_exceed_total_count_flagged_unreliable(self):
+        # More rows than TotalCount no longer raises: TotalCount is not trusted.
         self.authed()
         self.fake.smartview = lambda p, s, n: (200, json.dumps(
             sv_payload(2, p, s, rows_override=make_rows(3))).encode(), {})
+        res = self.client.run_smartview_all(894, {}, page_size=5)
+        self.assertEqual((len(res.rows), res.total_count, res.total_count_reliable), (3, 2, False))
+
+    def test_total_count_equal_to_page_size_fetches_all_pages(self):
+        # Live finding (894): TotalCount = rows in the returned page, not the full total.
+        self.authed()
+        all_rows = make_rows(12)
+
+        def sv(p, s, n):
+            page_rows = all_rows[(p - 1) * s:p * s]
+            pl = sv_payload(0, p, s, rows_override=page_rows)
+            pl['TotalCount'] = len(page_rows)
+            return 200, json.dumps(pl).encode(), {}
+        self.fake.smartview = sv
+        res = self.client.run_smartview_all(894, {}, page_size=5)
+        self.assertEqual(len(res.rows), 12)
+        self.assertEqual(res.pages, 3)
+        self.assertEqual(res.total_count, 5)            # first-page TotalCount
+        self.assertFalse(res.total_count_reliable)
+        self.assertTrue(res.complete)
+        self.assertEqual(res.last_page_rows, 2)
+        self.assertEqual(res.rows[-1][0], 'ITEM0011')
+        self.assertEqual([c[2]['PagingParameters']['PageNumber'] for c in self.fake.smartview_calls()],
+                         [1, 2, 3])
+
+    def test_total_count_equal_to_page_size_exact_multiple_ends_on_empty_page(self):
+        self.authed()
+        all_rows = make_rows(10)
+
+        def sv(p, s, n):
+            page_rows = all_rows[(p - 1) * s:p * s]
+            pl = sv_payload(0, p, s, rows_override=page_rows)
+            pl['TotalCount'] = len(page_rows)
+            return 200, json.dumps(pl).encode(), {}
+        self.fake.smartview = sv
+        res = self.client.run_smartview_all(894, {}, page_size=5)
+        self.assertEqual((len(res.rows), res.pages, res.last_page_rows), (10, 3, 0))
+        self.assertTrue(res.complete)
+
+    def test_reliable_total_count_flagged_reliable(self):
+        self.authed()
+        self.fake.smartview = lambda p, s, n: (200, json.dumps(sv_payload(7, p, s)).encode(), {})
+        res = self.client.run_smartview_all(894, {}, page_size=3)
+        self.assertTrue(res.total_count_reliable)
+        self.assertEqual(res.max_total_count, 7)
+
+    def test_duplicate_page_raises_paging_not_advancing(self):
+        # Server ignores PageNumber and always returns the same full page.
+        self.authed()
+        self.fake.smartview = lambda p, s, n: (200, json.dumps(sv_payload(5, 1, s)).encode(), {})
         with self.assertRaises(IncompletePullError) as cm:
             self.client.run_smartview_all(894, {}, page_size=5)
-        self.assertIn('more rows than TotalCount', str(cm.exception))
+        self.assertIn('paging not advancing', str(cm.exception))
+        self.assertEqual(len(self.fake.smartview_calls()), 2)
+
+    def test_max_rows_raises_on_rows_fetched(self):
+        # TotalCount always looks small (page size), but rows keep coming.
+        self.authed()
+
+        def sv(p, s, n):
+            pl = sv_payload(0, p, s, rows_override=make_rows(s, (p - 1) * s))
+            pl['TotalCount'] = s
+            return 200, json.dumps(pl).encode(), {}
+        self.fake.smartview = sv
+        with self.assertRaises(PullTooLargeError) as cm:
+            self.client.run_smartview_all(894, {}, page_size=5, max_rows=12)
+        self.assertIn('max_rows 12', str(cm.exception))
+        self.assertEqual(len(self.fake.smartview_calls()), 3)   # 5 + 5 + 5 > 12 on page 3
+
+    def test_hard_page_cap_raises(self):
+        from bistrack import client as client_mod
+        self.authed()
+        old = client_mod.MAX_PAGES
+        client_mod.MAX_PAGES = 3
+        self.addCleanup(setattr, client_mod, 'MAX_PAGES', old)
+
+        def sv(p, s, n):
+            pl = sv_payload(0, p, s, rows_override=make_rows(s, (p - 1) * s))
+            pl['TotalCount'] = s
+            return 200, json.dumps(pl).encode(), {}
+        self.fake.smartview = sv
+        with self.assertRaises(IncompletePullError) as cm:
+            self.client.run_smartview_all(894, {}, page_size=2)
+        self.assertIn('hard page cap', str(cm.exception))
+        self.assertEqual(len(self.fake.smartview_calls()), 3)
+
+    def test_non_json_error_has_status_and_content_type_not_body(self):
+        self.authed()
+        body = b'<html><body>SECRET-BODY-TEXT ITEM0001 W1</body></html>'
+        self.fake.smartview = lambda p, s, n: (200, body, {'ctype': 'text/html; charset=utf-8'})
+        with self.assertRaises(IncompletePullError) as cm:
+            self.client.run_smartview_all(845, {})
+        msg = str(cm.exception)
+        self.assertIn('HTTP 200', msg)
+        self.assertIn('content-type text/html', msg)
+        self.assertEqual((cm.exception.http_status, cm.exception.content_type), (200, 'text/html'))
+        for s in ('SECRET-BODY-TEXT', 'ITEM0001', '<html', 'charset'):
+            self.assertNotIn(s, msg)
+
+    def test_json_not_object_reports_kind_status_and_content_type(self):
+        self.authed()
+        self.fake.smartview = lambda p, s, n: (200, b'"An error has occurred SECRET-BODY"',
+                                               {'ctype': 'text/plain'})
+        with self.assertRaises(IncompletePullError) as cm:
+            self.client.run_smartview_all(845, {})
+        msg = str(cm.exception)
+        for part in ('not a JSON object (got JSON string)', 'HTTP 200', 'content-type text/plain'):
+            self.assertIn(part, msg)
+        self.assertNotIn('SECRET-BODY', msg)
+
+    def test_http_error_has_content_type_not_body(self):
+        self.authed()
+        self.fake.smartview = lambda p, s, n: (400, b'SECRET-BODY', {'ctype': 'text/html'})
+        with self.assertRaises(BisTrackHTTPError) as cm:
+            self.client.run_smartview_all(845, {})
+        self.assertIn('HTTP 400, content-type text/html', str(cm.exception))
+        self.assertEqual(cm.exception.content_type, 'text/html')
+        self.assertNotIn('SECRET-BODY', str(cm.exception))
 
     def test_total_over_max_rows_raises_before_page_2(self):
         self.authed()
@@ -373,7 +489,7 @@ class TestExport(BisTrackTestBase):
             self.assertEqual(len(lines) - 1, 1203)
             self.assertFalse(os.path.exists(path + '.partial'))
         self.assertEqual(out.strip(), f'export file=sv894.csv smartview=894 rows=1203 total_count=1203 '
-                                      f'pages=3 columns=3 seconds={out.split("seconds=")[1].split()[0]} '
+                                      f'total_count_reliable=True pages=3 columns=3 seconds={out.split("seconds=")[1].split()[0]} '
                                       f'version={__version__}')
         for s in (TOKEN, CLIENT_SECRET, PASSWORD, USERNAME, 'W1', 'ITEM0'):
             self.assertNotIn(s, out + err)
@@ -410,6 +526,14 @@ class TestExport(BisTrackTestBase):
         for s in (TOKEN, CLIENT_SECRET, PASSWORD, USERNAME):
             self.assertNotIn(s, out + err)
 
+    def test_export_uses_non_url_base_secret_as_client_secret(self):
+        # The fake base must stay a URL for the client, so test the helper directly.
+        env = {'BISTRACK_API_BASE_URL': 'cs-FAKE-in-base-url-secret'}
+        self.assertEqual(export.client_secret_from_env(env), 'cs-FAKE-in-base-url-secret')
+        env['BISTRACK_CLIENT_SECRET'] = CLIENT_SECRET
+        self.assertEqual(export.client_secret_from_env(env), CLIENT_SECRET)
+        self.assertEqual(export.client_secret_from_env({'BISTRACK_API_BASE_URL': EXPECTED_BASE_URL}), '')
+
     def test_export_refuses_to_write_inside_repo(self):
         path = os.path.join(export.REPO_ROOT, 'sv894_should_not_exist.csv')
         code, _, err = self.run_main(['--smartview', '894', '--out', path], self.env())
@@ -442,6 +566,11 @@ class TestConnectionTest(BisTrackTestBase):
         self.assertIn('item-code header used: ProductCode', text)
         self.assertIn('max_rows 10 fails with PullTooLargeError: PASS', text)
         self.assertIn('success True', text)
+        self.assertIn('SmartView 894 complete (last page short): PASS', text)
+        self.assertIn('first-page TotalCount=30', text)
+        self.assertIn('total_count_reliable=True', text)
+        self.assertIn('894 distinct Product Codes: 30', text)
+        self.assertIn('894 distinct Branch codes: 1 (header used: Branch)', text)
         self.assertEqual(md.strip(), text.strip())
         for s in (TOKEN, CLIENT_SECRET, PASSWORD, USERNAME, self.fake.base, 'ITEM0'):
             self.assertNotIn(s, text)
@@ -451,7 +580,10 @@ class TestConnectionTest(BisTrackTestBase):
         env = {'BISTRACK_CLIENT_SECRET': 'x', 'BISTRACK_API_PASSWORD': 'y',
                'BISTRACK_API_USERNAME': 'u', 'BISTRACK_API_BASE_URL': 'notaurl'}
         labels = [l for l, _ in auth_attempts(env, inspect_base_url('notaurl'))]
-        self.assertEqual([l[0] for l in labels], ['a', 'b', 'c'])
+        self.assertEqual([l[0] for l in labels], ['a', 'c', 'b'])
+        no_secret = {k: v for k, v in env.items() if k != 'BISTRACK_CLIENT_SECRET'}
+        labels = [l for l, _ in auth_attempts(no_secret, inspect_base_url('notaurl'))]
+        self.assertEqual([l[0] for l in labels], ['c', 'b'])
         env['BISTRACK_API_BASE_URL'] = EXPECTED_BASE_URL
         labels = [l for l, _ in auth_attempts(env, inspect_base_url(EXPECTED_BASE_URL))]
         self.assertEqual([l[0] for l in labels], ['a', 'b'])

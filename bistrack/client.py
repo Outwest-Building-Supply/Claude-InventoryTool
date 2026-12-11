@@ -12,8 +12,10 @@ Hard rules enforced here (CLAUDE.md rule 1, BisTrack is read-only):
   tokens, secrets, the base URL value or response bodies (which hold data).
 - A pull returns every row or raises. It never returns partial data.
 """
+import hashlib
 import http.client
 import json
+import re
 import socket
 import time
 import urllib.error
@@ -35,6 +37,21 @@ EXPECTED_PATH = '/bistrackwebstoreapi'
 
 _LOCAL_TEST_HOSTS = ('127.0.0.1', 'localhost')
 
+# Hard cap on pages per pull, whatever page_size and max_rows allow.
+MAX_PAGES = 2000
+
+
+def _safe_content_type(value):
+    """Media type only (no parameters), limited to safe characters. Never a body."""
+    v = (value or '').split(';')[0].strip().lower()
+    v = re.sub(r'[^a-z0-9.+/-]', '', v)[:80]
+    return v or 'none'
+
+
+def _json_kind(value):
+    return {dict: 'object', list: 'array', str: 'string', bool: 'boolean',
+            type(None): 'null'}.get(type(value), 'number')
+
 
 class BisTrackError(Exception):
     """Base class. Messages never contain secrets, tokens or row data."""
@@ -45,9 +62,10 @@ class DisallowedRequestError(BisTrackError):
 
 
 class BisTrackHTTPError(BisTrackError):
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, content_type=None):
         super().__init__(message)
         self.status = status
+        self.content_type = content_type
 
 
 class AuthError(BisTrackHTTPError):
@@ -55,27 +73,54 @@ class AuthError(BisTrackHTTPError):
 
 
 class IncompletePullError(BisTrackError):
-    """A SmartView pull did not return every row (short page, cut-off or invalid response)."""
+    """A SmartView pull did not return every row (short page, cut-off, invalid
+    response, paging not advancing, page cap). .reason is the short cause;
+    .http_status and .content_type describe the failing response (never its body)."""
+
+    def __init__(self, message, reason=None, http_status=None, content_type=None):
+        super().__init__(message)
+        self.reason = reason or message
+        self.http_status = http_status
+        self.content_type = content_type
 
 
 class PullTooLargeError(BisTrackError):
-    """TotalCount is over max_rows; raised before any further page is fetched."""
+    """The first TotalCount, or the rows fetched so far, would exceed max_rows.
+    No data is returned."""
 
 
 class SmartViewResult:
-    """A complete SmartView pull: columns (names), rows (lists of str), counts."""
+    """A complete SmartView pull: columns (names), rows (lists of str), counts.
 
-    def __init__(self, smartview_id, columns, rows, total_count, pages, seconds):
+    total_count is the first page's TotalCount; max_total_count the largest seen.
+    total_count_reliable is False when more rows were fetched than the first
+    TotalCount (BisTrack was seen returning TotalCount = rows in that page).
+    The row count is always len(rows). complete is True when the last page was
+    short (fewer than page_size rows), which is how a pull is known to be done."""
+
+    def __init__(self, smartview_id, columns, rows, total_count, pages, seconds,
+                 max_total_count=None, total_count_reliable=True, page_size=None,
+                 last_page_rows=None):
         self.smartview_id = smartview_id
         self.columns = columns
         self.rows = rows
         self.total_count = total_count
+        self.max_total_count = total_count if max_total_count is None else max_total_count
+        self.total_count_reliable = total_count_reliable
         self.pages = pages
+        self.page_size = page_size
+        self.last_page_rows = last_page_rows
         self.seconds = seconds
+
+    @property
+    def complete(self):
+        return (self.page_size is not None and self.last_page_rows is not None
+                and self.last_page_rows < self.page_size)
 
     def __repr__(self):  # counts only, never data
         return (f'SmartViewResult(smartview={self.smartview_id}, rows={len(self.rows)}, '
-                f'total_count={self.total_count}, pages={self.pages}, columns={len(self.columns)})')
+                f'total_count={self.total_count}, total_count_reliable={self.total_count_reliable}, '
+                f'pages={self.pages}, columns={len(self.columns)})')
 
 
 def inspect_base_url(value):
@@ -140,7 +185,7 @@ class BisTrackClient:
     # ---- low level -------------------------------------------------------
 
     def _request(self, method, path, body, label='request'):
-        """Send one allowlisted JSON request. Returns (status, raw bytes).
+        """Send one allowlisted JSON request. Returns (status, raw bytes, content type).
         At most 1 retry on 5xx or timeout; none on 4xx."""
         if (method, path) not in ALLOWED_ENDPOINTS:
             raise DisallowedRequestError(
@@ -155,20 +200,26 @@ class BisTrackClient:
             self.request_count += 1
             try:
                 with self._opener.open(req, timeout=self.timeout) as resp:
+                    ctype = _safe_content_type(resp.headers.get('Content-Type'))
                     try:
                         raw = resp.read()
                     except http.client.IncompleteRead:
                         raise IncompletePullError(
-                            f'{label}: response body cut off (fewer bytes than Content-Length)')
-                    return resp.status, raw
+                            f'{label}: HTTP {resp.status}, content-type {ctype}: response body cut off '
+                            f'(fewer bytes than Content-Length)',
+                            reason='response body cut off', http_status=resp.status,
+                            content_type=ctype)
+                    return resp.status, raw, ctype
             except urllib.error.HTTPError as e:
+                ctype = _safe_content_type(e.headers.get('Content-Type') if e.headers else None)
                 e.close()
+                msg = f'{label}: HTTP {e.code}, content-type {ctype}'
                 if 500 <= e.code < 600 and attempt == 1:
-                    last = BisTrackHTTPError(f'{label}: HTTP {e.code}', e.code)
+                    last = BisTrackHTTPError(msg, e.code, ctype)
                     continue
                 if 500 <= e.code < 600:
-                    raise BisTrackHTTPError(f'{label}: HTTP {e.code} (after 1 retry)', e.code) from None
-                raise BisTrackHTTPError(f'{label}: HTTP {e.code}', e.code) from None
+                    raise BisTrackHTTPError(f'{msg} (after 1 retry)', e.code, ctype) from None
+                raise BisTrackHTTPError(msg, e.code, ctype) from None
             except (TimeoutError, socket.timeout) as e:
                 last = e
             except urllib.error.URLError as e:
@@ -180,24 +231,25 @@ class BisTrackClient:
             except (OSError, http.client.HTTPException) as e:
                 raise BisTrackHTTPError(f'{label}: connection failed ({type(e).__name__})') from None
         if isinstance(last, BisTrackHTTPError):
-            raise BisTrackHTTPError(f'{str(last)} (after 1 retry)', last.status)
+            raise BisTrackHTTPError(f'{str(last)} (after 1 retry)', last.status, last.content_type)
         raise BisTrackHTTPError(f'{label}: timed out after {self.timeout}s (after 1 retry)')
 
     # ---- authentication --------------------------------------------------
 
     def _auth(self, path, body, label):
         try:
-            status, raw = self._request('POST', path, body, label=label)
+            status, raw, ctype = self._request('POST', path, body, label=label)
         except AuthError:
             raise
         except BisTrackHTTPError as e:
-            raise AuthError(f'{label} failed: {e}', e.status) from None
-        except IncompletePullError:
-            raise AuthError(f'{label} failed: response cut off', None) from None
+            raise AuthError(f'{label} failed: {e}', e.status, e.content_type) from None
+        except IncompletePullError as e:
+            raise AuthError(f'{label} failed: response cut off', e.http_status, e.content_type) from None
         try:
             payload = json.loads(raw.decode('utf-8'))
         except (ValueError, UnicodeDecodeError):
-            raise AuthError(f'{label} failed: HTTP {status}, response is not JSON', status) from None
+            raise AuthError(f'{label} failed: HTTP {status}, content-type {ctype}, response is not JSON',
+                            status, ctype) from None
         token = payload.get('AccessToken') if isinstance(payload, dict) else None
         if not isinstance(token, str) or not token:
             raise AuthError(f'{label} failed: HTTP {status}, no AccessToken in response', status)
@@ -219,8 +271,18 @@ class BisTrackClient:
     # ---- smart views -----------------------------------------------------
 
     def run_smartview_all(self, smartview_id, filters=None, page_size=500, max_rows=200000):
-        """Fetch every page of a SmartView. Returns a SmartViewResult with
-        len(rows) == TotalCount, or raises. Never returns partial data."""
+        """Fetch every page of a SmartView, or raise. Never returns partial data.
+
+        PageNumber is 1-based (spec: WebApiPagingParameters2.PageNumber minimum 1).
+        TotalCount is not trusted on its own: BisTrack was seen returning
+        TotalCount = rows in the returned page. So pages are requested while the
+        last page had exactly page_size rows, and the pull stops only on a short
+        page (fewer than page_size rows, including 0). Raises:
+        - PullTooLargeError: first TotalCount, or rows fetched so far, over max_rows.
+        - IncompletePullError: cut-off or invalid response, columns changing, a page
+          identical to an earlier page (paging not advancing), more than MAX_PAGES
+          pages, or a short page before the largest TotalCount seen was reached.
+        """
         if isinstance(smartview_id, bool) or smartview_id not in ALLOWED_SMARTVIEW_IDS:
             raise DisallowedRequestError(
                 f'SmartView {smartview_id} is not on the allowlist; no request sent')
@@ -234,60 +296,72 @@ class BisTrackClient:
         started = time.monotonic()
         columns = None
         col_numbers = None
+        index = None
         rows = []
-        total = None
+        first_total = None
+        max_total = None
+        seen_pages = set()
         page = 0
-        max_pages = max_rows // page_size + 2
+        status = ctype = None
 
-        def incomplete(reason):
-            got = len(rows)
+        def incomplete(reason, with_response=False):
+            resp = f'HTTP {status}, content-type {ctype}: ' if with_response else ''
             return IncompletePullError(
-                f'SmartView {sv}: incomplete pull, no data returned: {reason} '
-                f'(expected TotalCount {total}, rows received {got}, page {page})')
+                f'SmartView {sv}: incomplete pull, no data returned: {resp}{reason} '
+                f'(expected TotalCount {max_total}, rows received {len(rows)}, page {page})',
+                reason=reason, http_status=status if with_response else None,
+                content_type=ctype if with_response else None)
 
         while True:
             page += 1
-            if page > max_pages:
-                raise incomplete('more pages than TotalCount allows')
+            if page > MAX_PAGES:
+                raise incomplete(f'more than {MAX_PAGES} pages (hard page cap)')
             body = {'SmartViewID': sv, 'SmartViewFilters': sv_filters,
                     'PagingParameters': {'PageNumber': page, 'PageSize': page_size}}
+            status = ctype = None
             try:
-                status, raw = self._request('POST', '/api/businessintelligence/smartview', body,
-                                            label=f'SmartView {sv} page {page}')
+                status, raw, ctype = self._request('POST', '/api/businessintelligence/smartview', body,
+                                                   label=f'SmartView {sv} page {page}')
             except IncompletePullError as e:
-                raise incomplete(str(e)) from None
+                status, ctype = e.http_status, e.content_type
+                raise incomplete(e.reason, with_response=True) from None
             try:
                 payload = json.loads(raw.decode('utf-8'))
             except (ValueError, UnicodeDecodeError):
-                raise incomplete('response is cut off or not valid JSON') from None
+                raise incomplete('response is cut off or not valid JSON', with_response=True) from None
             if not isinstance(payload, dict):
-                raise incomplete('response is not a JSON object')
+                raise incomplete(f'response is not a JSON object (got JSON {_json_kind(payload)})',
+                                 with_response=True)
             tc = payload.get('TotalCount')
             if isinstance(tc, bool) or not isinstance(tc, int) or tc < 0:
-                raise incomplete('TotalCount missing or invalid')
-            if total is None:
-                total = tc
-                if total > max_rows:
+                raise incomplete('TotalCount missing or invalid', with_response=True)
+            if first_total is None:
+                first_total = max_total = tc
+                if first_total > max_rows:
                     raise PullTooLargeError(
-                        f'SmartView {sv}: TotalCount {total} is over max_rows {max_rows}; '
+                        f'SmartView {sv}: TotalCount {first_total} is over max_rows {max_rows}; '
                         f'stopped after page 1, no data returned')
-            elif tc != total:
-                raise incomplete(f'TotalCount changed between pages (now {tc})')
+            max_total = max(max_total, tc)
             headers = payload.get('ColumnHeaders')
             page_rows = payload.get('Rows')
             if not isinstance(headers, list) or not isinstance(page_rows, list):
-                raise incomplete('ColumnHeaders or Rows missing')
+                raise incomplete('ColumnHeaders or Rows missing', with_response=True)
             try:
                 hdr = sorted(((int(h['ColumnNumber']), str(h.get('ColumnName') or ''))
                               for h in headers), key=lambda x: x[0])
-            except (TypeError, KeyError, ValueError):
-                raise incomplete('ColumnHeaders malformed') from None
+            except (TypeError, KeyError, ValueError, AttributeError):
+                raise incomplete('ColumnHeaders malformed', with_response=True) from None
             if columns is None:
                 columns = [name for _, name in hdr]
                 col_numbers = [n for n, _ in hdr]
                 index = {n: i for i, n in enumerate(col_numbers)}
             elif [n for n, _ in hdr] != col_numbers or [name for _, name in hdr] != columns:
                 raise incomplete('ColumnHeaders changed between pages')
+            if len(rows) + len(page_rows) > max_rows:
+                raise PullTooLargeError(
+                    f'SmartView {sv}: rows fetched would reach {len(rows) + len(page_rows)} on page '
+                    f'{page}, over max_rows {max_rows}; no data returned')
+            parsed = []
             for r in page_rows:
                 cells = r.get('ColumnData') if isinstance(r, dict) else None
                 if not isinstance(cells, list):
@@ -296,16 +370,25 @@ class BisTrackClient:
                 for c in cells:
                     try:
                         i = index[int(c['ColumnNumber'])]
-                    except (TypeError, KeyError, ValueError):
+                    except (TypeError, KeyError, ValueError, AttributeError):
                         raise incomplete('a row has a cell outside ColumnHeaders') from None
                     v = c.get('Value')
                     out[i] = '' if v is None else str(v)
-                rows.append(out)
-            if len(rows) > total:
-                raise incomplete('more rows than TotalCount')
-            if len(rows) == total:
-                break
+                parsed.append(out)
+            if parsed:
+                digest = hashlib.sha256(
+                    json.dumps(parsed, separators=(',', ':')).encode('utf-8')).hexdigest()
+                if digest in seen_pages:
+                    raise incomplete('paging not advancing (page rows identical to an earlier page)')
+                seen_pages.add(digest)
+            rows.extend(parsed)
             if len(page_rows) < page_size:
-                raise incomplete(f'short page ({len(page_rows)} rows, page size {page_size}) '
-                                 f'before TotalCount was reached')
-        return SmartViewResult(sv, columns, rows, total, page, round(time.monotonic() - started, 2))
+                break
+        if len(rows) < max_total:
+            raise incomplete(f'short page ({len(page_rows)} rows, page size {page_size}) '
+                             f'before TotalCount was reached')
+        return SmartViewResult(sv, columns, rows, first_total, page,
+                               round(time.monotonic() - started, 2),
+                               max_total_count=max_total,
+                               total_count_reliable=len(rows) <= first_total,
+                               page_size=page_size, last_page_rows=len(page_rows))

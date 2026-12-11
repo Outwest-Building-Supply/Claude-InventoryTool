@@ -31,10 +31,19 @@ All other requests use the token as `Authorization: Bearer <token>`. The token i
 
 ## How a pull is checked
 
-- The client fetches pages until the rows received equal `TotalCount`.
-- It raises `IncompletePullError` when any of these happens: a page comes back short before the end, `TotalCount` is missing, there are more rows than `TotalCount`, `TotalCount` or the columns change between pages, or a response is cut off or is not valid JSON. The message gives the SmartView, the expected `TotalCount`, the rows received and the page number.
-- It raises `PullTooLargeError` when `TotalCount` is over `max_rows` (default 200,000). That happens after page 1, before any further page.
+**`TotalCount` is not trusted on its own.** The first live run (2026-12-11) pulled SmartView 894 with the default filters and got rows=500, `TotalCount`=500, pages=1, page size 500. W1 was missing and LSF25 was present. 894 has one row per item per yard, so 500 rows is almost certainly one page, not everything: `TotalCount` appears to equal the rows in the returned page, not the full total. That is exactly error 13 (silent cut-off), and the old "rows = `TotalCount`" check wrongly passed it.
+
+So the client now works like this:
+
+- `PageNumber` is 1-based (spec: `WebApiPagingParameters2.PageNumber` has minimum 1).
+- It keeps asking for the next page while the last page came back with exactly `page_size` rows. It stops only on a short page (fewer than `page_size` rows, including 0). "Complete" means the last page was short.
+- It records the first page's `TotalCount` and the largest `TotalCount` seen. If it fetches more rows than the first `TotalCount`, the result says `total_count_reliable=False` (not an error). The row count is always the rows actually fetched.
+- It raises `IncompletePullError` when: a response is cut off or is not valid JSON, `TotalCount` is missing, the columns change between pages, a page's rows are identical to an earlier page ("paging not advancing", so it never loops or double counts), it passes the hard cap of 2,000 pages, or a short page arrives before the largest `TotalCount` seen was reached. The message gives the SmartView, the expected `TotalCount`, the rows received and the page number.
+- For a response that is not JSON (or JSON that is not an object), the error includes the HTTP status, the content type and the kind of JSON received (for example "got JSON string"). It never includes the body. HTTP errors also show the content type.
+- It raises `PullTooLargeError` when the first `TotalCount` is over `max_rows` (default 200,000), or as soon as the rows fetched so far would go over `max_rows`. No data is returned.
 - A page is retried once on a 5xx error or a timeout. It is never retried on a 4xx error.
+
+SmartView 845 failed on the first live run with "response is not a JSON object" on page 1. The next run shows the HTTP status, content type and JSON kind so we can tell whether it is a filter-name problem (see Default filters) or an error message from BisTrack.
 - Output (log lines, summaries, error messages) shows only HTTP status codes, row counts, `TotalCount`, page counts, column names, booleans, timings and at most item codes. It never shows secrets, tokens or row data.
 
 These checks fix the old connector's cut-off. The old connector cut pulls off at about 80,000 characters, which was about 220 rows of 845 or about 60 rows of 894 (decision record, Hugh's findings).
@@ -47,7 +56,14 @@ From `bistrack/smartviews.py`:
 - **845**: all yards, using a blank `Branch` filter. **TODO: confirm the filter name with Hugh.**
 - **893, 837, 846, 847, 866**: no filters yet. **TODO: confirm the filter names with Hugh.**
 
-## Login options in the spec, and what is still unknown
+## Login: what the first live run found (2026-12-11)
+
+- **Login worked only with attempt (c):** `authenticate_user` (username and password) with `client_secret` = the value in the GitHub secret named `BISTRACK_API_BASE_URL`. **That secret holds the client secret, not a URL.** The base URL used was the public Swagger base.
+- `authenticate_app` with the password as the client secret returned HTTP 400.
+- **Recommendation (Hugh or Graham):** add a GitHub secret `BISTRACK_CLIENT_SECRET` with the value now in `BISTRACK_API_BASE_URL`, then set `BISTRACK_API_BASE_URL` to the real base URL (`https://outwestsupplyportalsso.epicoranywhere.com/bistrackwebstoreapi`). The code supports both layouts: `BISTRACK_CLIENT_SECRET` is used when set; otherwise a non-URL `BISTRACK_API_BASE_URL` value is used as the client secret (connection test and `export.py`).
+- The connection test now tries logins in this order, at most 3: (a) `BISTRACK_CLIENT_SECRET` if set; (c) the `BISTRACK_API_BASE_URL` value if it is not a URL; (b) application login with the password. This avoids needless failed logins.
+
+## Login options in the spec (background)
 
 The spec offers two ways to log in:
 
@@ -64,8 +80,8 @@ The connection test answers both questions without printing any value:
 1. It reports four booleans about `BISTRACK_API_BASE_URL`: set, valid https URL, expected host, expected path. It uses the secret as the base only if it is a valid https URL on the expected host. Otherwise it uses the public base and says so.
 2. It tries at most three logins, in order, and stops at the first that works:
    - (a) User login with `BISTRACK_CLIENT_SECRET`, if that secret exists.
-   - (b) Application login with the password as the client secret.
    - (c) Only if the base-URL secret is not a URL: user login with that value as the client secret.
+   - (b) Application login with the password as the client secret.
 
    For each attempt it prints the label, the HTTP status and whether it worked.
 
@@ -76,8 +92,9 @@ Once we know which attempt works, Session 3 should give that secret a clear name
 `.github/workflows/bistrack-connection-test.yml` runs when started by hand and on pull requests that change `bistrack/**` or the workflow itself. When a login works, it:
 
 - Exports 894 (default filters) and 845 (all yards) to the runner's temp folder.
-- Prints each summary line and PASS or FAIL for "row count = TotalCount".
+- For each export prints: rows, first-page `TotalCount`, largest `TotalCount`, `total_count_reliable`, pages, and PASS or FAIL for "complete" (last page short). If an export fails it prints the error type, HTTP status and content type only.
 - Checks that W1 and LSF25 appear as item codes in 894. It finds the item-code column by header name and prints only the header it used.
+- Prints the number of distinct Product Codes and distinct Branch codes in 894 (counts only; the branch column is found by header name).
 - Exports 894 with `max_rows 10` and expects `PullTooLargeError`. PASS means it failed clearly.
 
 The booleans and counts also go to the job summary. The job fails if every login attempt fails or if any check fails. Nothing is uploaded: BisTrack data never leaves the runner, and the runner is thrown away when the job ends.
@@ -98,8 +115,8 @@ python3 -m bistrack.export --smartview 845 --out /tmp/sv845.csv --auth app --max
 ```
 
 - `--filter Name=Value` overrides a default filter. It can be repeated. `--filter Branch=` sends a blank.
-- `--auth user` needs `BISTRACK_CLIENT_SECRET`, the username and the password. `--auth app` uses `BISTRACK_CLIENT_SECRET`, or the password if no client secret is set.
+- `--auth user` (what works today) needs a client secret, the username and the password. The client secret is `BISTRACK_CLIENT_SECRET`, or a non-URL `BISTRACK_API_BASE_URL` value. `--auth app` uses the same client secret, or the password if none is set (the password returned HTTP 400 on the live run).
 - The command refuses to write the CSV inside this repository, so Outwest data never ends up in git. Write to `/tmp` or another folder outside the repo.
-- It prints one line: file name, SmartView, rows, TotalCount, pages, columns, seconds, version. On any failure it exits non-zero with the error and writes no file.
+- It prints one line: file name, SmartView, rows, first-page TotalCount, total_count_reliable, pages, columns, seconds, version. On any failure it exits non-zero with the error and writes no file.
 
 The tests (`tests/test_bistrack_client.py`) run the client against a fake server on 127.0.0.1. They make no real BisTrack calls.

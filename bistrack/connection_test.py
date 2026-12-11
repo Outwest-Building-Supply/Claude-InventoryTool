@@ -16,7 +16,7 @@ from . import __version__
 from .client import (BisTrackClient, BisTrackError, AuthError, PullTooLargeError,
                      EXPECTED_BASE_URL, choose_base_url, inspect_base_url)
 from .export import run_export, summary_line
-from .smartviews import default_filters, find_item_code_column
+from .smartviews import default_filters, find_branch_column, find_item_code_column
 
 SPOT_CHECK_ITEMS = ('W1', 'LSF25')  # decision record, Hugh's findings: W1 ~88,600, LSF25 ~9,600 sold in 12 months
 
@@ -37,21 +37,25 @@ class Report:
 
 
 def auth_attempts(env, base_info):
-    """The ordered list of (label, callable(client)) to try. At most 3."""
+    """The ordered list of (label, callable(client)) to try. At most 3.
+
+    Order: (a) if BISTRACK_CLIENT_SECRET is set; (c) if the BISTRACK_API_BASE_URL
+    value is not a URL (the first live run: that secret holds the client secret
+    and (c) is what worked); then (b). This avoids needless failed logins."""
     secret = env.get('BISTRACK_CLIENT_SECRET') or ''
     user = env.get('BISTRACK_API_USERNAME') or ''
     pw = env.get('BISTRACK_API_PASSWORD') or ''
-    base_val = env.get('BISTRACK_API_BASE_URL') or ''
+    base_val = (env.get('BISTRACK_API_BASE_URL') or '').strip()
     attempts = []
     if secret:
         attempts.append(('a: authenticate_user, client_secret=BISTRACK_CLIENT_SECRET',
                          lambda c: c.authenticate_user(secret, user, pw)))
-    if pw:
-        attempts.append(('b: authenticate_app, client_secret=BISTRACK_API_PASSWORD',
-                         lambda c: c.authenticate_app(pw)))
     if base_info['set'] and not base_info['is_url']:
         attempts.append(('c: authenticate_user, client_secret=BISTRACK_API_BASE_URL value',
                          lambda c: c.authenticate_user(base_val, user, pw)))
+    if pw:
+        attempts.append(('b: authenticate_app, client_secret=BISTRACK_API_PASSWORD',
+                         lambda c: c.authenticate_app(pw)))
     return attempts[:3]
 
 
@@ -105,19 +109,27 @@ def main(env=None):
     _export(r, client, 845, os.path.join(tmp, 'sv845.csv'))
     r.out()
 
-    r.out('### Spot check: W1 and LSF25 in SmartView 894')
+    r.out('### Spot check: W1 and LSF25 in SmartView 894, distinct counts (counts only)')
     if s894:
         with open(os.path.join(tmp, 'sv894.csv'), newline='', encoding='utf-8') as f:
             rd = csv.reader(f)
             headers = next(rd, [])
-            idx, name = find_item_code_column(headers)
-            if idx is None:
-                r.check('item-code column found by header name', False, 'no known header name')
-            else:
-                r.out(f'- item-code header used: {name}')
-                codes = {row[idx].strip() for row in rd if len(row) > idx}
-                for item in SPOT_CHECK_ITEMS:
-                    r.check(f'{item} present', item in codes)
+            data = list(rd)
+        idx, name = find_item_code_column(headers)
+        b_idx, b_name = find_branch_column(headers)
+        if idx is None:
+            r.check('item-code column found by header name', False, 'no known header name')
+        else:
+            r.out(f'- item-code header used: {name}')
+            codes = {row[idx].strip() for row in data if len(row) > idx}
+            for item in SPOT_CHECK_ITEMS:
+                r.check(f'{item} present', item in codes)
+            r.out(f'- 894 distinct Product Codes: {len(codes)}')
+        if b_idx is None:
+            r.out('- 894 distinct Branch codes: branch header not found by name')
+        else:
+            branches = {row[b_idx].strip() for row in data if len(row) > b_idx}
+            r.out(f'- 894 distinct Branch codes: {len(branches)} (header used: {b_name})')
     else:
         r.check('894 export available for spot check', False)
     r.out()
@@ -138,12 +150,21 @@ def _export(r, client, sv, path):
     try:
         s = run_export(client, sv, default_filters(sv), path)
     except BisTrackError as e:
-        r.check(f'SmartView {sv} export', False, f'{type(e).__name__}: {e}')
+        # HTTP status and content type only (never the body), plus the short cause.
+        st = getattr(e, 'http_status', None) or getattr(e, 'status', None)
+        ct = getattr(e, 'content_type', None)
+        r.check(f'SmartView {sv} export', False,
+                f'{type(e).__name__}, HTTP {st if st is not None else "none"}, '
+                f'content-type {ct or "none"}')
+        r.out(f'- SmartView {sv} error: {e}')
         return None
     r.out(f'- {summary_line(s)}')
     r.out(f'- SmartView {sv} columns: {", ".join(s["column_names"])}')
-    r.check(f'SmartView {sv} row count == TotalCount', s['rows'] == s['total_count'],
-            f'{s["rows"]} of {s["total_count"]}')
+    r.out(f'- SmartView {sv}: rows={s["rows"]}, first-page TotalCount={s["total_count"]}, '
+          f'max TotalCount={s["max_total_count"]}, total_count_reliable={s["total_count_reliable"]}, '
+          f'pages={s["pages"]}, last page rows={s["last_page_rows"]} of page size {s["page_size"]}')
+    r.check(f'SmartView {sv} complete (last page short)', s['complete'],
+            f'last page {s["last_page_rows"]} rows < page size {s["page_size"]}')
     return s
 
 
