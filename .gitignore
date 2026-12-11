@@ -2,3 +2,4 @@ supabase/.temp/
 .vercel/
 .env
 .env.*
+__pycache__/

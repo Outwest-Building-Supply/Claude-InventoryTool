@@ -25,19 +25,22 @@ Instructions for Claude Code working in this repository (Outwest Replenishment P
 Exists today:
 
 - `original/`: Max's files, unchanged. Read only.
-- `supabase/`: project note; migrations later in `supabase/migrations/`.
+- `rules/` (Session 5): rules as CSV tables, plus `rule_inventory.csv` (coverage map). See `rules/README.md`.
+- `docs/questions-for-max.md` (Session 5): open questions for Max and the email draft.
+- `scripts/`: `build_rules_seed.py` (CSV to seed migration) and the one-time Session 5 converter.
+- `supabase/`: project note and `supabase/migrations/` (written as files; applied only with Graham's approval).
+- `tests/`: stdlib unittest tests (Session 5 table integrity; Session 6 adds one per past error).
 
 Planned:
 
 - `connector/` or `bistrack/` (Session 2): read-only BisTrack API connection.
 - `.github/workflows/` (Session 3): checks on every pull request.
-- `rules/` (Session 5): rules as CSV tables.
-- `tests/` (Session 6): automated tests, one for every past error.
 
 ## Running tests
 
-There are no tests yet. This section describes the plan.
+Tests live in `tests/` and use the standard library `unittest` module (pytest is not installed; don't install it).
 
-- Session 6 adds tests under `tests/`, using pytest.
-- They will be run with: `python3 -m pytest tests/`
-- They will run automatically on every pull request through GitHub Actions (set up in Session 3).
+- Run them with: `python3 -m unittest discover -s tests -v`
+- `tests/test_rules_tables.py` (Session 5) checks the integrity of the rules tables: common columns, dates, status values, question references, inventory coverage, CSV headers vs the migration, and that the seed file is up to date.
+- After editing any `rules/*.csv`, regenerate the seed with `python3 scripts/build_rules_seed.py`, then run the tests.
+- Session 6 adds one test for every past error. GitHub Actions will run the tests on every pull request (Session 3).

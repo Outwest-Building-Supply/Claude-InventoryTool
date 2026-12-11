@@ -87,6 +87,20 @@ This is the setup script for a Tenexity App Hub. It records every account, setti
 - **Why:** Claude Code needs the right connections, and only those, to work in the client's systems.
 - **Status:** GitHub done. Supabase and Vercel pending Graham's decision.
 
+### 11. Rules into tables (Session 5)
+- **What:** Convert the client's written rules into CSV tables, without applying anything to the database:
+  1. Work on a branch (`session-5-rules-tables`). Read the project docs, the decision record and every rule source in full.
+  2. Build one CSV per rule type in `rules/` (vendor minimums, pack sizes, never-run-out items, hub items, email routing, plus a few simple per-item tables). Every row carries the common columns `source_file`, `source_ref`, `said_by`, `source_date`, `status` (`active` / `open_question`), `conflict_id`, `notes`.
+  3. Never pick an answer when sources disagree: keep both rows as `open_question` with the same Q-number. Treat gaps and stale notes the same way.
+  4. Build `rules/rule_inventory.csv`: one row per rule line and per source key, with where it landed (table, question, check, process or superseded).
+  5. Write `docs/questions-for-max.md` with numbered questions and a plain-text email draft for the operator to send to the client owner.
+  6. Write the table migration (`supabase/migrations/<timestamp>_rules_tables.sql`: one `rules_*` table per CSV, NOT NULL source columns, status check, primary key, RLS on with no policies) and generate the seed migration with `scripts/build_rules_seed.py`.
+  7. Add stdlib `unittest` integrity tests and run `python3 -m unittest discover -s tests -v`.
+- **Where:** Operator machine, in `<LOCAL_PATH>`. No network calls, no database calls.
+- **Who:** Claude Code builds; operator reviews the pull request, sends the questions email, and approves the migrations.
+- **Why:** Rules become data that code can check, every value traceable to its source, and every disagreement goes to the person who decides.
+- **Status:** Done 12/11 (files only). Migrations NOT applied (waiting on Graham's approval). Supabase branching is not enabled on `<SUPABASE_REF>` (branches list empty), so no preview-branch test yet. 22 questions pending with Max.
+
 ## Rules for operators
 
 Get explicit approval from Graham (and the client where it affects them) before any of these:

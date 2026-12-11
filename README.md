@@ -65,13 +65,15 @@ Outwest owns the GitHub organization, the Supabase project and the Vercel team. 
 What exists today:
 
 - `original/`: Max's files, unchanged (historical reference).
-- `supabase/`: a note recording the Supabase project. Database migrations will be added here later.
+- `rules/` (Session 5): the rules as CSV tables, each row citing its source, plus a coverage map of every rule (`rule_inventory.csv`). See `rules/README.md`.
+- `docs/questions-for-max.md` (Session 5): where the sources disagree or a value is missing, as numbered questions for Max, with an email draft.
+- `scripts/`: `build_rules_seed.py` turns `rules/*.csv` into the seed migration; `session5_build_rules_csv.py` is the one-time converter, kept for traceability.
+- `supabase/`: a note recording the Supabase project, and `supabase/migrations/` with the rules tables and seed (written, not applied).
+- `tests/`: automated tests (`python3 -m unittest discover -s tests -v`). Session 5 checks the rules tables; Session 6 adds one test for every past error.
 
 Planned:
 
 - `connector/` or `bistrack/` (Session 2): the planner's own read-only BisTrack API connection.
 - `.github/workflows/` (Session 3): automated checks that run on every pull request.
-- `rules/` (Session 5): the rules as CSV tables, loaded into Supabase.
-- `tests/` (Session 6): automated tests, including one for every past error.
 
 See `STATUS.md` for where the project stands and `HUB_SETUP_LOG.md` for how the accounts were set up.
