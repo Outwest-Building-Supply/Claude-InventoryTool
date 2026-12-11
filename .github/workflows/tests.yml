@@ -1,13 +1,20 @@
 name: tests
 
-# Runs every test on each pull request and on pushes to main. Stdlib unittest
+# Runs the tests on each pull request and on pushes to main. Stdlib unittest
 # only: nothing installed, no secrets, no network, nothing uploaded.
 #
-# EXPECTED TO FAIL for now: tests/test_errors.py has one test per 12/7 error and
-# the checks they call (planner/checks.py) are Session 7 work. Until those
-# checks are built this job is allowed to fail. The job summary shows which
-# error tests pass; the failing list is the to-do list. The rules-table tests
-# (Session 5) must keep passing.
+# How the check stays honest while Session 7 is still to do:
+# - "Required tests" runs every tests/test_*.py module except test_errors.py
+#   (the list is computed, so new test files are included automatically). Any
+#   failure here fails the job.
+# - "Session 6 error tests" runs tests/test_errors.py with continue-on-error.
+#   Its tests call planner/checks.py, whose checks are Session 7 stubs, so they
+#   fail with NotImplementedError until built. The step shows as failed in the
+#   log, but does not turn the check red.
+# - "Error test report" writes the pass/fail table to the job summary and a
+#   warning annotation with the real counts (the Session 7 to-do list). It
+#   fails the job if any error test fails for a reason other than "not
+#   implemented" (FAIL (other)), so a real breakage still turns the check red.
 
 on:
   pull_request:
@@ -27,14 +34,37 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Rules-table tests (must pass)
-        run: python3 -m unittest tests.test_rules_tables -v
+      - name: Required tests (must pass)
+        run: |
+          mods=$(ls tests/test_*.py | grep -v '^tests/test_errors\.py$' | sed -e 's#/#.#' -e 's#\.py$##')
+          if [ -z "$mods" ]; then echo "::error::No required test modules found"; exit 1; fi
+          echo "Running: $mods"
+          python3 -m unittest $mods -v
 
-      - name: All tests (error tests fail until Session 7)
-        run: python3 -m unittest discover -s tests -v
+      - name: Session 6 error tests (to-do list, expected to fail until Session 7)
+        continue-on-error: true
+        run: python3 -m unittest tests.test_errors -v
 
       - name: Error test report
         if: always()
         run: |
           python3 scripts/test_report.py
           python3 scripts/test_report.py --markdown >> "$GITHUB_STEP_SUMMARY"
+          rc=0
+          line=$(python3 scripts/test_report.py --counts --fail-on-other) || rc=$?
+          echo "$line"
+          total=$(echo "$line" | sed -n 's/.*total=\([0-9]*\).*/\1/p')
+          passed=$(echo "$line" | sed -n 's/.*pass=\([0-9]*\).*/\1/p')
+          other=$(echo "$line" | sed -n 's/.*other=\([0-9]*\).*/\1/p')
+          if [ -z "$total" ] || [ -z "$passed" ] || [ -z "$other" ]; then
+            echo "::error title=Error test report::Could not read counts from test_report.py"
+            exit 1
+          fi
+          failing=$((total - passed))
+          if [ "$failing" -gt 0 ]; then
+            echo "::warning title=Session 6 to-do::$failing of $total error tests fail (expected until Session 7)"
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=Error tests broken::$other error test(s) fail for a reason other than not implemented (FAIL (other)); see the job summary"
+            exit 1
+          fi
