@@ -1,0 +1,162 @@
+rule_id,yard,item,match_type,supplier,source_file,source_ref,said_by,source_date,status,conflict_id,notes
+SU0001,ALL,SDC125C,code,GRABBER CONSTR PROD/AD TRUSTEE,original/buyers.json,supplier.SDC125C,Alex,2026-11-02,active,,
+SU0002,ALL,1503K,code,GRABBER CONSTR PROD/AD TRUSTEE,original/buyers.json,supplier.1503K,Alex,2026-11-02,active,,
+SU0003,ALL,PW1,code,LARSEN PRODUCTS CORP,original/buyers.json,supplier.PW1,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0004,ALL,PW5,code,LARSEN PRODUCTS CORP,original/buyers.json,supplier.PW5,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0005,ALL,PWC5,code,LARSEN PRODUCTS CORP,original/buyers.json,supplier.PWC5,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0006,ALL,WC1,code,LARSEN PRODUCTS CORP,original/buyers.json,supplier.WC1,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0007,ALL,WC5,code,LARSEN PRODUCTS CORP,original/buyers.json,supplier.WC5,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0008,ALL,B4110,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B4110,Max,2026-12-05,active,,
+SU0009,ALL,SP58TH,code,GRABBER CONSTR PROD/AD TRUSTEE,original/buyers.json,supplier.SP58TH,Juliana,2026-11-23,active,,
+SU0010,ALL,BAA10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.BAA10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0011,ALL,BCA10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.BCA10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0012,ALL,CA10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CA10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0013,ALL,CAS10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CAS10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0014,ALL,CBE1,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBE1,Max,2026-12-07,active,,
+SU0015,ALL,CBE12W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBE12W,Max,2026-12-07,active,,
+SU0016,ALL,CBE34,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBE34,Max,2026-12-07,active,,
+SU0017,ALL,CBE34W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBE34W,Max,2026-12-07,active,,
+SU0018,ALL,CBE38,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBE38,Max,2026-12-07,active,,
+SU0019,ALL,CBE38W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBE38W,Max,2026-12-07,active,,
+SU0020,ALL,CBE78,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBE78,Max,2026-12-07,active,,
+SU0021,ALL,CBL12W,code,CEMCO #821744,original/buyers.json,supplier.CBL12W,Max,2026-12-07,active,,
+SU0022,ALL,CBL138W,code,CEMCO #821744,original/buyers.json,supplier.CBL138W,Max,2026-12-07,active,,
+SU0023,ALL,L175,code,CEMCO #821744,original/buyers.json,supplier.L175,Max,2026-12-07,active,,
+SU0024,ALL,LSF25,code,CEMCO #821744,original/buyers.json,supplier.LSF25,Max,2026-12-07,active,,
+SU0025,ALL,SL4,code,CEMCO #821744,original/buyers.json,supplier.SL4,Max,2026-12-07,active,,
+SU0026,ALL,SL6,code,CEMCO #821744,original/buyers.json,supplier.SL6,Max,2026-12-07,active,,
+SU0027,ALL,CBL1W,code,CEMCO #821744,original/buyers.json,supplier.CBL1W,Max,2026-12-07,active,,
+SU0028,ALL,CBL38W,code,CEMCO #821744,original/buyers.json,supplier.CBL38W,Max,2026-12-07,active,,
+SU0029,ALL,CBL78W,code,CEMCO #821744,original/buyers.json,supplier.CBL78W,Max,2026-12-07,active,,
+SU0030,ALL,CBS1,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS1,Max,2026-12-07,active,,
+SU0031,ALL,CBS12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS12,Max,2026-12-07,active,,
+SU0032,ALL,CBS1W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS1W,Max,2026-12-07,active,,
+SU0033,ALL,CBS34W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS34W,Max,2026-12-07,active,,
+SU0034,ALL,CBS38,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS38,Max,2026-12-07,active,,
+SU0035,ALL,CBS38W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS38W,Max,2026-12-07,active,,
+SU0036,ALL,CBS78,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS78,Max,2026-12-07,active,,
+SU0037,ALL,CBV1,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBV1,Max,2026-12-07,active,,
+SU0038,ALL,CBV112,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBV112,Max,2026-12-07,active,,
+SU0039,ALL,CBV2,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBV2,Max,2026-12-07,active,,
+SU0040,ALL,CJ093,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CJ093,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0041,ALL,FAS-093X,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.FAS-093X,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0042,ALL,STV2,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.STV2,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0043,ALL,VVEJ1210,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.VVEJ1210,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0044,ALL,VVEJ3410,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.VVEJ3410,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0045,ALL,VVEJ3810,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.VVEJ3810,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0046,ALL,CBE12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBE12,Max,2026-12-07,active,,
+SU0047,ALL,CBS12W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS12W,Max,2026-12-07,active,,
+SU0048,ALL,CBS34,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS34,Max,2026-12-07,active,,
+SU0049,ALL,CBS78W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS78W,Max,2026-12-07,active,,
+SU0050,ALL,CBS138W,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBS138W,Max,2026-12-07,active,,
+SU0051,ALL,CBV,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.CBV,Max,2026-12-07,active,,
+SU0052,ALL,CBL-8816,code,CEMCO #821744,original/buyers.json,supplier.CBL-8816,Max,2026-12-07,active,,
+SU0053,ALL,8550,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.8550,Max,2026-12-05,active,,
+SU0054,ALL,FFT,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.FFT,Max,2026-12-05,active,,
+SU0055,ALL,FFT150,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.FFT150,Max,2026-12-05,active,,
+SU0056,ALL,B1OS10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B1OS10,Max,2026-12-07,active,,
+SU0057,ALL,B1OS8,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B1OS8,Max,2026-12-07,active,,
+SU0058,ALL,B1XWEL10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B1XWEL10,Max,2026-12-07,active,,
+SU0059,ALL,B1XWEL8,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B1XWEL8,Max,2026-12-07,active,,
+SU0060,ALL,B1XWEL9,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B1XWEL9,Max,2026-12-07,active,,
+SU0061,ALL,B41210,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B41210,Max,2026-12-07,active,,
+SU0062,ALL,B43410,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B43410,Max,2026-12-07,active,,
+SU0063,ALL,B45810,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.B45810,Max,2026-12-07,active,,
+SU0064,ALL,BBULLN10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.BBULLN10,Max,2026-12-07,active,,
+SU0065,ALL,BN10,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.BN10,Max,2026-12-07,active,,
+SU0066,ALL,BN8,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.BN8,Max,2026-12-07,active,,
+SU0067,ALL,BN11210,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.BN11210,Edwin,2026-12-08,active,,
+SU0068,ALL,BN9,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.BN9,Max,2026-12-07,active,,
+SU0069,ALL,BNK10,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.BNK10,Max,2026-12-07,active,,
+SU0070,ALL,BUN10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.BUN10,Max,2026-12-07,active,,
+SU0071,ALL,CB10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.CB10,Max,2026-12-07,active,,Yard-specific rows win over ALL.
+SU0072,ALL,CB12,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.CB12,Max,2026-12-07,active,,Yard-specific rows win over ALL.
+SU0073,ALL,CB8,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.CB8,Max,2026-12-07,active,,Yard-specific rows win over ALL.
+SU0074,ALL,CB9,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.CB9,Max,2026-12-07,active,,Yard-specific rows win over ALL.
+SU0075,ALL,CBOS10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.CBOS10,Edwin,2026-12-08,active,,Westpac is the backup when USG is out of stock (Edwin 12/8; RULES.md §14 Trim sources bullet).
+SU0076,ALL,DANISH10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.DANISH10,Max,2026-12-07,active,,
+SU0077,ALL,DANISH8,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.DANISH8,Max,2026-12-07,active,,
+SU0078,ALL,J1210,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.J1210,Max,2026-12-07,active,,
+SU0079,ALL,J5810,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.J5810,Max,2026-12-07,active,,
+SU0080,ALL,L110,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.L110,Max,2026-12-07,active,,
+SU0081,ALL,L1210,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.L1210,Max,2026-12-07,active,,
+SU0082,ALL,L1410,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.L1410,Max,2026-12-07,active,,
+SU0083,ALL,L3410,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.L3410,Max,2026-12-07,active,,
+SU0084,ALL,L5810,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.L5810,Max,2026-12-07,active,,
+SU0085,ALL,SLOC10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.SLOC10,Max,2026-12-07,active,,
+SU0086,ALL,SLOC8,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.SLOC8,Max,2026-12-07,active,,
+SU0087,ALL,SLOC9,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.SLOC9,Max,2026-12-07,active,,
+SU0088,ALL,SLOCN10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.SLOCN10,Max,2026-12-07,active,,
+SU0089,ALL,SLOCNOS10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.SLOCNOS10,Max,2026-12-07,active,,
+SU0090,ALL,SLOCNOS9,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.SLOCNOS9,Max,2026-12-07,active,,
+SU0091,ALL,SLOCOS10,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.SLOCOS10,Max,2026-12-07,active,,
+SU0092,ALL,SLOCOS8,code,UNITED STATES GYPSUM (820661),original/buyers.json,supplier.SLOCOS8,Max,2026-12-07,active,,
+SU0093,ALL,U1210,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.U1210,Max,2026-12-07,active,,
+SU0094,ALL,U5810,code,WESTERN PACIFIC DISTRIBUTING,original/buyers.json,supplier.U5810,Max,2026-12-07,active,,
+SU0095,ALL,078F125-18-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.078F125-18-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0096,ALL,078F125-30-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.078F125-30-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0097,ALL,1121220DWC,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.1121220DWC,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0098,ALL,11220CRC,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.11220CRC,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0099,ALL,150A150-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.150A150-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0100,ALL,150A150-30-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.150A150-30-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0101,ALL,162S125-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.162S125-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0102,ALL,162S125-18-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.162S125-18-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0103,ALL,162T125-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.162T125-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0104,ALL,200CR-15-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.200CR-15-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0105,ALL,200HS-15-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.200HS-15-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0106,ALL,21025HT,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.21025HT,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0107,ALL,250CT-33-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.250CT-33-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0108,ALL,250S125-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.250S125-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0109,ALL,250S125-18-14,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.250S125-18-14,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0110,ALL,250T125-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.250T125-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0111,ALL,3581418CSJ,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.3581418CSJ,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0112,ALL,3581616CSJ,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.3581616CSJ,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0113,ALL,35816T,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.35816T,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0114,ALL,362S125-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S125-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0115,ALL,362S125-18-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S125-18-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0116,ALL,362S125-18-14,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S125-18-14,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0117,ALL,362S125-18-16,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S125-18-16,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0118,ALL,362S125-18-18,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S125-18-18,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0119,ALL,362S125-18-20,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S125-18-20,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0120,ALL,362S125-18-8,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S125-18-8,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0121,ALL,362S162-43-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S162-43-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0122,ALL,362S162-43-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S162-43-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0123,ALL,362S162-43-16,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S162-43-16,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0124,ALL,362S162-43-20,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S162-43-20,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0125,ALL,362S162-54-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362S162-54-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0126,ALL,362SLT250-30-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362SLT250-30-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0127,ALL,362T125-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362T125-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0128,ALL,362T125-43-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.362T125-43-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0129,ALL,600FS-30-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600FS-30-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0130,ALL,600FS-54-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600FS-54-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0131,ALL,600S125-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S125-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0132,ALL,600S125-18-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S125-18-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0133,ALL,600S125-18-14,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S125-18-14,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0134,ALL,600S125-18-16,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S125-18-16,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0135,ALL,600S125-18-20,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S125-18-20,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0136,ALL,600S125-18-8,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S125-18-8,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0137,ALL,600S162-43-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S162-43-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0138,ALL,600S162-43-14,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S162-43-14,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0139,ALL,600S162-43-16,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S162-43-16,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0140,ALL,600S162-54-12,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S162-54-12,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0141,ALL,600S162-54-16,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600S162-54-16,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0142,ALL,600SLT250-30-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600SLT250-30-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0143,ALL,600T125-18-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600T125-18-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0144,ALL,600T125-43-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600T125-43-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0145,ALL,600T125-54-10,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.600T125-54-10,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0146,ALL,61016CSJ,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.61016CSJ,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0147,ALL,61020CH,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.61020CH,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0148,ALL,61820S,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.61820S,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0149,ALL,62016CSJ,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.62016CSJ,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0150,ALL,RC1,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.RC1,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0151,ALL,RCD,code,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/buyers.json,supplier.RCD,unknown,2026-12-08,active,,"no dated attribution in entry; buyers.json has no file date, latest date found in it (2026-12-08) used"
+SU0152,Montrose,CB8,code,WESTERN PACIFIC DISTRIBUTING,original/RULES.md,§14 Trim sources after Alba bullet,Misty,2026-12-07,active,,"Montrose exception: customers are fine with Westpac's corner bead, so Montrose CB8/9/10/12 stay on Western Pacific. buyers.json _supplier_note agrees."
+SU0153,Montrose,CB9,code,WESTERN PACIFIC DISTRIBUTING,original/RULES.md,§14 Trim sources after Alba bullet,Misty,2026-12-07,active,,"Montrose exception: customers are fine with Westpac's corner bead, so Montrose CB8/9/10/12 stay on Western Pacific. buyers.json _supplier_note agrees."
+SU0154,Montrose,CB10,code,WESTERN PACIFIC DISTRIBUTING,original/RULES.md,§14 Trim sources after Alba bullet,Misty,2026-12-07,active,,"Montrose exception: customers are fine with Westpac's corner bead, so Montrose CB8/9/10/12 stay on Western Pacific. buyers.json _supplier_note agrees."
+SU0155,Montrose,CB12,code,WESTERN PACIFIC DISTRIBUTING,original/RULES.md,§14 Trim sources after Alba bullet,Misty,2026-12-07,active,,"Montrose exception: customers are fine with Westpac's corner bead, so Montrose CB8/9/10/12 stay on Western Pacific. buyers.json _supplier_note agrees."
+SU0156,ALL,"all CBL codes; lath L175, LSF25, SL4, SL6",category,CEMCO #821744,original/RULES.md,§14 Cemco vs ClarkDietrich bullet,Max,2026-12-07,active,,"Cemco supplier 401260. Every other casing bead and stucco trim (CBE, CBS, CBV, corner aids, control/expansion joints, weep) comes from ClarkDietrich."
+SU0157,ALL,casing bead and stucco trim except CBL; stock steel,category,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/RULES.md,§14 Cemco vs ClarkDietrich bullet; §10.5,Max,2026-12-07,active,,"ClarkDietrich is the default for stock steel, casing bead and stucco trim (Max 12/7 final). Eagle steel: see Q12."
+SU0158,ALL,"other metal trims (L, J, U, BN, BNK)",category,WESTERN PACIFIC DISTRIBUTING,original/RULES.md,§14 Trim sources after Alba bullet,Max,2026-12-07,active,,On the yard's Westpac truck. Exception: BN11210 comes from USG (Edwin 12/8).
+SU0159,ALL,"tape-on beads (B1XW, B4xx, BUN, SLOC/SLOCN, BBULL, DANISH)",category,UNITED STATES GYPSUM (820661),original/RULES.md,§14 Trim sources after Alba bullet,Max,2026-12-07,active,,USG supplier 407920.
+SU0160,Eagle,stock steel,category,CLARKDIETRICH BUILDING SYSTEMS/AD TRUSTEE,original/RULES.md,§10.5; §14 ClarkDietrich bullet,Max,2026-12-07,open_question,Q12,"""ClarkDietrich is the default steel supplier"". buyers.json _eagle_steel_supplier: Max 12/3 ""plan Eagle steel on ClarkDietrich bunk sizes for now""."
+SU0161,Eagle,stock steel,category,CEMCO,original/RULES.md,"§17 12/7 (Max, late session) (c)",Hugh,2026-12-07,open_question,Q12,"Hugh: yard default suppliers are BisTrack settings: ""Eagle steel Cemco, others ClarkDietrich"". buyers.json _eagle_steel_supplier (Hugh 12/2): Eagle steel defaults to Cemco at the yard level."

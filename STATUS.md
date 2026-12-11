@@ -1,30 +1,43 @@
 # Status
 
-**Session:** 1 (Foundation)
+**Session:** 5 (Rules into tables)
 **Date:** 2026-12-11
+**Branch:** `session-5-rules-tables`
 
-## Done
+Earlier: Session 1 (foundation, Supabase link) is done and merged (PRs #1, #2; see `HUB_SETUP_LOG.md`). Sessions 2 to 4 are not done yet: Session 5 was run early because it needs no BisTrack access.
 
-- Repository initialized: empty `main` with one empty "Initial commit".
-- `original/` added: 22 files from Max's 2026-12-01 session, copied unchanged. 5 spreadsheets excluded (they stay on SharePoint).
-- `README.md`, `CLAUDE.md`, `STATUS.md` and `HUB_SETUP_LOG.md` written.
-- Supabase project ref recorded in `supabase/README.md`.
-- PR #1 merged into `main` with Graham's approval (2026-12-11).
-- Repository linked to the Supabase project; it has no user tables and no migrations.
+## Done (Session 5)
+
+- `rules/`: 14 rules tables plus `rule_inventory.csv`, converted from `original/RULES.md` (live from 12/5) and `original/buyers.json`. Every row names its source file, reference, who said it and the date. See `rules/README.md`.
+- `rules/rule_inventory.csv`: every RULES.md section 1 to 17 (heading, numbered rule and bullet) and every buyers.json top-level key, each with where it landed (a table, a question, a check for Session 7, a process rule, or superseded).
+- `docs/questions-for-max.md`: 22 questions (conflicts, missing values, stale notes), each with the options and source references, plus a plain-text email draft to Max. Graham sends it; nobody else.
+- `supabase/migrations/20261211000000_rules_tables.sql`: one `public.rules_*` table per CSV, RLS enabled, no policies.
+- `scripts/build_rules_seed.py` and its output `supabase/migrations/20261211000001_rules_seed.sql`.
+- `tests/test_rules_tables.py`: 18 integrity tests (stdlib unittest), all passing.
 
 ## Open items and blockers
 
-**(a) Supabase: linked (2026-12-11).** The repository is linked to Supabase project `uftdmvotayinntcatudf` with `supabase link` from Graham's Mac mini, after Graham's Supabase CLI login gained access to the Outwest Building Supply organization. Read-only checks: `supabase inspect db table-stats --linked` returned no user tables, and `supabase migration list --linked` returned no migrations. Nothing was applied. Still open: Grok Bot's Supabase connector only sees the Tenexity organization and needs reconnecting with the Outwest organization included.
+**(a) Migrations written, NOT applied.** Both Session 5 migrations are files only. They wait for Graham's approval before anything is applied to Supabase.
 
-**(b) Vercel access.** Not linked yet. The Outwest Vercel team is not visible to Graham's Vercel connector. The Vercel CLI on the Mac mini is logged in as Graham (2026-12-11), and `vercel teams ls` lists the `outwest-building-supply` team. The Vercel GitHub app is installed on the Outwest GitHub organization with restricted repository access, so this repository must be added to it. Plan: preview builds only, no app, no production deploy.
+**(b) No preview-branch test yet.** Supabase branching is not enabled on the project (the branches list is empty), so the migrations have not been run against a preview branch.
 
-**(c) Session 2 change (Graham's decision, 2026-12-11).** Instead of fixing Hugh's BisTrack connector, Session 2 builds the planner's own BisTrack API connection, using a read-only API user that Hugh creates through Swagger. Hugh was emailed on 2026-12-11 for the API user and the Swagger URL. Waiting on his reply.
+**(c) Questions for Max pending.** 22 questions in `docs/questions-for-max.md`. Rows tied to them stay `open_question` and are not used by the planner until he answers. The email draft is ready for Graham to send.
 
-**(d) Open items from the decision record.**
-- Error 4: the customer PO convention.
-- Vendor minimums table from Hugh. Known conflict: CertainTeed tile, 80 cartons vs 4 pallets.
+**(d) Gaps found that are not questions for Max.**
+- ClarkDietrich steel bunk sizes are not stored in `original/` (gen.py derived them from planner data). Needed by Session 6/7 steel rounding.
+- Customer PO lines (error 4): still needs a convention (decision record open item).
+
+**(e) Carried from Session 1.**
+- Supabase: linked to `uftdmvotayinntcatudf`; Grok Bot's Supabase connector still only sees the Tenexity organization.
+- Vercel: repository not yet added to the Vercel GitHub app; preview builds only.
+- Session 2: waiting on Hugh for the read-only BisTrack API user and Swagger URL.
 - Hugh's match report (893 vs the planner).
 
 ## Next
 
-Session 2, after Graham approves this summary.
+Graham reviews the Session 5 pull request and sends the questions email to Max. Session 6 (tests for every past error) can start on the active rows.
+
+## Session 5 verification (operator, 2026-12-11)
+
+- Both migration files applied cleanly to a throwaway local Postgres 16 on the Mac mini (deleted afterwards). All 14 tables loaded, row counts match the CSVs 14/14, and row level security is on for every table. Nothing was applied to the Supabase project.
+- `python3 -m unittest discover -s tests -v`: 18 tests pass.
