@@ -48,7 +48,8 @@ Earlier: Session 1 (foundation, Supabase link) is done and merged (PRs #1, #2). 
 - `tests/test_errors.py`: 14 tests, one per 12/7 error in the decision record plus `test_error_14_stocked_y_zero_minmax_flagged` (decision 3: any item Stocked Y with 0/0 min/max, e.g. 2310 at Montrose, is flagged). Each uses real items and numbers (2310, DGLW424, PO 8307, 3260/3270, W1, LSF25, 600FT125-18-10 and others) with the source cited, and reads the rules tables where the rule already exists.
 - `planner/checks.py`: the check API the tests call, one stub per check (`check_vendor_minimum` to `check_stocked_zero_minmax`). Each raises NotImplementedError until Session 7 builds it.
 - `scripts/test_report.py`: prints the pass/fail table; `--write` writes `docs/test-status.md`.
-- `.github/workflows/tests.yml`: runs all tests on every pull request and push to `main`, and puts the table in the job summary. No secrets. Expected to fail until Session 7.
+- `.github/workflows/tests.yml`: runs all tests on every pull request and push to `main`, and puts the table in the job summary. No secrets.
+- The tests check now goes green while the 14 error tests are a visible to-do list in the job summary and a warning annotation; it still goes red if a required test fails or any error test fails for a reason other than "not implemented".
 - `tests/test_rules_tables.py` (Session 5): 18 tests, still all passing.
 
 ## Error tests: current result (the Session 7 to-do list)

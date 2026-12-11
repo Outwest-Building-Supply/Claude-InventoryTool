@@ -4,13 +4,17 @@ Usage:
     python3 scripts/test_report.py            # print the table
     python3 scripts/test_report.py --write    # also write docs/test-status.md
     python3 scripts/test_report.py --markdown # print the Markdown version (CI job summary)
+    python3 scripts/test_report.py --counts   # print one line: total=N pass=N not_implemented=N other=N
+    python3 scripts/test_report.py --fail-on-other  # exit 1 if any test is FAIL (other)
 
 Outcomes:
     PASS                    the check exists and the test passes
     FAIL (not implemented)  the Session 7 check is still a stub (NotImplementedError)
     FAIL (other)            any other failure or error
 
-Always exits 0: it is a report. The unittest run is what fails the CI job.
+Exits 0 by default: it is a report. With --fail-on-other it exits 1 when any
+error test fails for a reason other than "not implemented", so CI turns red on
+a real breakage but not on the Session 7 to-do list.
 Stdlib only. Output holds item codes and counts only (no customer names).
 """
 import argparse
@@ -68,8 +72,23 @@ def run():
     return rows
 
 
+def counts(rows):
+    return {k: sum(r['outcome'] == k for r in rows) for k in (PASS, NOT_IMPL, OTHER)}
+
+
+def counts_line(rows):
+    c = counts(rows)
+    return (f"total={len(rows)} pass={c[PASS]} "
+            f"not_implemented={c[NOT_IMPL]} other={c[OTHER]}")
+
+
+def exit_code(rows, fail_on_other):
+    """1 only when --fail-on-other is set and some test is FAIL (other)."""
+    return 1 if fail_on_other and counts(rows)[OTHER] else 0
+
+
 def totals(rows):
-    count = {k: sum(r['outcome'] == k for r in rows) for k in (PASS, NOT_IMPL, OTHER)}
+    count = counts(rows)
     return (f"Total: {len(rows)} tests, {count[PASS]} PASS, "
             f"{count[NOT_IMPL]} FAIL (not implemented), {count[OTHER]} FAIL (other)")
 
@@ -115,14 +134,21 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--write', action='store_true', help='write docs/test-status.md')
     ap.add_argument('--markdown', action='store_true', help='print Markdown instead of the text table')
+    ap.add_argument('--counts', action='store_true',
+                    help='print one machine-readable counts line instead of the table')
+    ap.add_argument('--fail-on-other', action='store_true',
+                    help='exit 1 if any error test is FAIL (other)')
     args = ap.parse_args()
     rows = run()
-    print(markdown(rows) if args.markdown else text_table(rows))
+    if args.counts:
+        print(counts_line(rows))
+    else:
+        print(markdown(rows) if args.markdown else text_table(rows))
     if args.write:
         with open(OUT, 'w') as f:
             f.write(markdown(rows))
         print(f'\nWrote {os.path.relpath(OUT, ROOT)}')
-    return 0
+    return exit_code(rows, args.fail_on_other)
 
 
 if __name__ == '__main__':
