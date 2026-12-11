@@ -26,7 +26,7 @@ This is the setup script for a Tenexity App Hub. It records every account, setti
 - **Where:** https://supabase.com/dashboard, organization settings, Team.
 - **Who:** Client admin.
 - **Why:** The client owns the database and its data.
-- **Status:** Invitation done 12/11. Access for the operator's CLI login and connector is still pending (they only see the Tenexity organization).
+- **Status:** Done 12/11. The operator's Supabase CLI login sees the client organization. The operator's Supabase connector still only sees the Tenexity organization; reconnect it with the client organization included.
 
 ### 3. Client creates the Vercel team
 - **What:** Client creates a Vercel team (`<VERCEL_TEAM>` = outwest-building-supply) and adds the operator.
@@ -61,14 +61,14 @@ This is the setup script for a Tenexity App Hub. It records every account, setti
 - **Where:** Operator machine; pull request at https://github.com/<CLIENT_ORG>/<REPO>/pulls
 - **Who:** Claude Code writes; operator reviews and approves.
 - **Why:** Anyone (person or Claude) starting work can see what the tool is, the rules and the current status.
-- **Status:** Documents written 12/11. Pull request pending.
+- **Status:** Done 12/11. Pull request #1 merged with Graham's approval.
 
 ### 8. Supabase link
-- **What:** `supabase/README.md` records the project ref. Run `supabase link --project-ref <SUPABASE_REF>` once the operator's CLI login can see the project. Create no tables.
+- **What:** Run `supabase link --project-ref <SUPABASE_REF>` from `<LOCAL_PATH>` (no database password was needed). Then confirm the project is empty, read-only: `supabase inspect db table-stats --linked` (no user tables) and `supabase migration list --linked` (no migrations). Add `supabase/.temp/` to `.gitignore`, since the link writes local files there. Create no tables.
 - **Where:** Operator machine, in `<LOCAL_PATH>`.
 - **Who:** Operator.
 - **Why:** Lets migrations be written and checked against the right project.
-- **Status:** Ref recorded 12/11. Link pending (step 2 access).
+- **Status:** Done 12/11. Linked; 0 user tables, 0 migrations.
 
 ### 9. Vercel
 - **What:** To do:
@@ -78,7 +78,7 @@ This is the setup script for a Tenexity App Hub. It records every account, setti
 - **Where:** GitHub organization settings; https://vercel.com/<VERCEL_TEAM>
 - **Who:** Client admin (step 9.1 if the operator lacks org admin rights); operator for 9.2 and 9.3.
 - **Why:** Preview builds for pull requests, kept inside the client's own Vercel team.
-- **Status:** Pending.
+- **Status:** Pending. Operator's Vercel CLI login started 12/11, waiting for browser approval (device login at vercel.com/oauth/device). Then check `vercel teams ls` for `<VERCEL_TEAM>`. Do not import the repo until the GitHub app access and connector access are in place.
 
 ### 10. Claude Code MCP check on the operator machine
 - **What:** Confirm which Claude Code MCP connections work. GitHub plugin MCP: connected. Supabase and Vercel plugin MCPs: need authentication.
