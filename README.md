@@ -74,9 +74,11 @@ What exists today:
 - `tests/`: automated tests (`python3 -m unittest discover -s tests -v`). Session 5 checks the rules tables; Session 6 adds one test for every past 12/7 error plus the Stocked Y with 0/0 min/max test (`tests/test_errors.py`).
 - `.github/workflows/tests.yml` (Session 6): runs every test on each pull request and push to `main`, and shows the error-test table in the job summary. It is expected to fail until the Session 7 checks are built.
 
+- `bistrack/` (Session 2): the planner's own read-only connection to BisTrack's hosted API. It can only log in and run the allowlisted SmartViews. It exports every page to CSV or stops with an error, never a partial pull. Nothing is installed on Hugh's or Max's PCs. See `docs/bistrack-api.md`.
+- `.github/workflows/bistrack-connection-test.yml` (Session 2): the live connection test, run in GitHub Actions. BisTrack data stays on the runner and is never uploaded.
+
 Planned:
 
-- `connector/` or `bistrack/` (Session 2): the planner's own read-only BisTrack API connection.
 - More `.github/workflows/` (Session 3): secrets and the scheduled BisTrack pull.
 
 See `STATUS.md` for where the project stands and `HUB_SETUP_LOG.md` for how the accounts were set up.

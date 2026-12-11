@@ -1,5 +1,33 @@
 # Status
 
+## Session 2: the planner's own read-only BisTrack API connection (2026-12-11)
+
+**Branch:** `session-2-bistrack-api` (also carries the unmerged Session 6 commits).
+
+Decision (Graham, 2026-12-11): the planner calls BisTrack's hosted API directly instead of fixing Hugh's desktop connector. Nothing is installed on Hugh's or Max's PCs.
+
+### Done
+
+- `bistrack/client.py`: read-only API client (Python standard library only). It has a hard allowlist of three endpoints: POST `/api/authenticate`, POST `/api/authenticate/customer` and POST `/api/businessintelligence/smartview`. Any other path or method raises before any network call. It also allowlists SmartViews 893, 894, 845, 846, 847, 837 and 866. `run_smartview_all` pages through until the rows received equal TotalCount. It raises `IncompletePullError` on a short page, a missing TotalCount, too many rows, or a cut-off or invalid response. It raises `PullTooLargeError` after page 1 when TotalCount is over `max_rows`. A page gets 1 retry on a 5xx error or a timeout, and none on a 4xx. Redirects are never followed.
+- `bistrack/export.py`: CLI that exports one SmartView to CSV and prints one summary line (counts only). It exits non-zero on any failure and writes no file. It refuses to write inside the repository.
+- `bistrack/smartviews.py`: default filters for each SmartView. 894 sends Branch, Supplier and ProductCode, all `""` (Hugh). 845 sends a blank Branch for all yards. Filter names marked TODO are not yet confirmed with Hugh.
+- `bistrack/connection_test.py` and `.github/workflows/bistrack-connection-test.yml`: the live test. **It runs in GitHub Actions on the pull request** and can also be started by hand. It reports booleans about the base-URL secret, makes up to 3 login attempts (prints status codes only), exports 894 and 845 to runner temp (nothing uploaded), checks row count = TotalCount, checks that W1 and LSF25 appear in 894, and runs the oversized-pull check.
+- `tests/test_bistrack_client.py`: 31 tests against a local fake server, all passing.
+- `docs/bistrack-api.md`: plain-English guide.
+
+### Open
+
+- **Which credential works.** There is no client-secret secret in GitHub. The first connection-test run on the PR shows which attempt succeeds (a, b or c) and whether `BISTRACK_API_BASE_URL` is a URL. Session 3 then gives that secret a clear name.
+- **Filter names for 845, 893, 837, 846, 847 and 866** (TODO in `bistrack/smartviews.py`): confirm with Hugh. If the 845 export fails on the PR run, the filter name is the first suspect.
+- **Item-code header in 894:** found by name (ProductCode and similar). The connection test prints the header it used.
+- **Error test 13 is unchanged.** `tests/test_errors.py` tests `planner.checks.check_pull_complete` on connector text that ends with a truncation note. The API client never produces that text, so the placeholder note does not clearly map to `IncompletePullError`, and the test was left as it was (still FAIL, not implemented). Session 7 can close it, either by building `check_pull_complete` or by pointing that check at `IncompletePullError` (planner/ was not touched in Session 2).
+
+### Blockers
+
+- None for the code. The live result depends on the secrets being correct and on BisTrack accepting the API user.
+
+---
+
 **Session:** 6 (Tests for every past error)
 **Date:** 2026-12-11
 **Branch:** `session-6-error-tests`
@@ -46,11 +74,11 @@ Total: 14 tests, 0 PASS, 14 FAIL (not implemented), 0 FAIL (other). Full table: 
 
 **(b) Questions for Max pending.** 22 questions in `docs/questions-for-max.md`; Q13 and Q19 also hold error test 11.
 
-**(c) Error 13 fixture uses a placeholder truncation note.** The real text the connector appends is not in the repo; Session 2 replaces it when Hugh's connector output is seen.
+**(c) Error 13 fixture uses a placeholder truncation note.** The real text the connector appends is not in the repo. Session 2 replaced the connector with the planner's own API client, which raises `IncompletePullError` instead of producing truncated text, so the fixture was left unchanged (see Session 2 above).
 
 **(d) Gaps carried from Session 5.** ClarkDietrich steel bunk sizes not stored in `original/` (needed for Session 7 steel rounding). Customer PO convention (above).
 
-**(e) Carried from Session 1.** Grok Bot's Supabase connector sees only the Tenexity organization; Vercel repository not yet added (preview builds only); Session 2 waiting on Hugh for the read-only BisTrack API user and Swagger URL; Hugh's match report (893 vs the planner).
+**(e) Carried from Session 1.** Grok Bot's Supabase connector sees only the Tenexity organization; Vercel repository not yet added (preview builds only); Session 2 built (see above), and the live check runs in GitHub Actions; Hugh's match report (893 vs the planner).
 
 ## Next
 

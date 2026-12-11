@@ -33,11 +33,12 @@ Exists today:
 - `supabase/`: project note and `supabase/migrations/` (written as files; applied only with Graham's approval).
 - `tests/`: stdlib unittest tests (Session 5 table integrity; Session 6 one test per past error).
 - `.github/workflows/tests.yml` (Session 6): runs the tests on every pull request and push to `main`.
+- `bistrack/` (Session 2): the planner's own read-only BisTrack API connection. `client.py` holds a hard allowlist: 3 endpoints and SmartViews 893/894/845/846/847/837/866. Never widen it to a write endpoint. `export.py` is the CSV export CLI. `smartviews.py` has the default filters (TODO names to confirm with Hugh). `connection_test.py` runs in GitHub Actions only. See `docs/bistrack-api.md`.
+- `.github/workflows/bistrack-connection-test.yml` (Session 2): live read-only connection test (workflow_dispatch, and pull requests touching `bistrack/**`). Exports stay in runner temp. Nothing is uploaded.
 
 Planned:
 
-- `connector/` or `bistrack/` (Session 2): read-only BisTrack API connection.
-- More workflows (Session 3): secrets and the BisTrack test pull.
+- More workflows (Session 3): name the credential that works as a secret, then the scheduled BisTrack pull.
 
 ## Running tests
 
@@ -48,4 +49,5 @@ Tests live in `tests/` and use the standard library `unittest` module (pytest is
 - After editing any `rules/*.csv`, regenerate the seed with `python3 scripts/build_rules_seed.py`, then run the tests.
 - `tests/test_errors.py` (Session 6) has one test per 12/7 error (`test_error_01_...` to `test_error_13_...`) plus `test_error_14_stocked_y_zero_minmax_flagged`. They call `planner/checks.py` and fail with NotImplementedError until Session 7 builds each check. Never skip or weaken one to make it pass; build the check. Tests whose final answer waits on Max or Hugh carry `@needs_decision(...)` and still fail.
 - `python3 scripts/test_report.py` prints the error-test table (PASS / FAIL (not implemented) / FAIL (other)); `--write` regenerates `docs/test-status.md`. Rerun it with `--write` whenever a check or test changes.
+- `tests/test_bistrack_client.py` (Session 2) tests the BisTrack client and export against a local fake server on 127.0.0.1: paging, short page, cut-off JSON, oversized pull, allowlist (zero requests sent), retries, and no secrets in messages. It makes no real network calls and must always pass.
 - GitHub Actions (`.github/workflows/tests.yml`) runs all tests on every pull request and push to `main`, then writes the table to the job summary. The job fails until the Session 7 checks exist; that is expected. The rules-table tests must keep passing.

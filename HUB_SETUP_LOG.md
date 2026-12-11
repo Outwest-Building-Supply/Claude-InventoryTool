@@ -142,3 +142,22 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Who:** Operator, after Graham's yes.
 - **Why:** Preview builds only; no planner app on Vercel until Graham approves after Phase 2.
 - **Status:** Done 12/11 (project `claude-inventorytool`, 0 deployments).
+
+### 15. The app's own read-only ERP API connection (Session 2 example: BisTrack)
+- **What:**
+  1. Get the ERP's API spec. For BisTrack: the Swagger JSON at `<ERP_BASE_URL>/swagger/...`, saved outside the repo (here `~/Developer/<client>/bistrack-spec/swagger-v1.json`, OpenAPI 3). From the spec, read the login endpoints, the read endpoint (BisTrack: `POST /api/businessintelligence/smartview`, which the spec says runs read-only) and the paging shape (`PagingParameters`, `TotalCount`).
+  2. Write a stdlib-only client with a hard allowlist of (method, path) pairs (logins plus the one read endpoint) and an allowlist of report or SmartView IDs. Any other request raises before any network call. Don't follow redirects.
+  3. Pull every page until rows = `TotalCount`. Raise an error on a short page, a missing count, too many rows or a cut-off response. Raise an error before fetching further pages when the count is over a row cap. Retry once on 5xx or timeout, never on 4xx. Never return partial data.
+  4. Write an export CLI that prints one summary line (file, report ID, rows, TotalCount, pages, columns, version), writes the file only after a full pull, and refuses to write inside the repo.
+  5. Write tests against a local fake server (`http.server` on 127.0.0.1) covering paging, the error cases, the allowlist (assert zero requests) and that no token or secret appears in messages.
+- **Where:** Operator machine, in `<LOCAL_PATH>` (code and tests; no network calls). Live check: GitHub Actions (step 16).
+- **Who:** Claude Code builds; operator reviews the pull request.
+- **Why:** The app owns its data connection (nothing installed on client PCs), and a cut-off pull can never quietly reach the planner.
+- **Status:** Done 12/11 (`bistrack/`, 31 tests passing).
+
+### 16. Live connection test in GitHub Actions
+- **What:** GitHub Actions secrets (names only): `BISTRACK_API_BASE_URL`, `BISTRACK_API_USERNAME`, `BISTRACK_API_PASSWORD`, optional `BISTRACK_CLIENT_SECRET`. Add the workflow `.github/workflows/bistrack-connection-test.yml`: runs on `workflow_dispatch` and on pull requests touching `bistrack/**`, `permissions: contents: read`, secrets passed as env, runs `python3 -m bistrack.connection_test`. The test prints only booleans (is the base-URL secret set / an https URL / the expected host / the expected path), each login attempt's label, HTTP status and success, export summary lines, row count = TotalCount PASS/FAIL, a spot check for two known item codes, and an oversized-pull check that must fail clearly. Exports go to `$RUNNER_TEMP`, with no artifacts. The summary goes to `$GITHUB_STEP_SUMMARY`.
+- **Where:** The client's GitHub repository (secrets set by the client admin; the operator never sees the values).
+- **Who:** Client admin sets the secrets; the operator opens the pull request and reads the job summary.
+- **Why:** It proves the credentials and the full-pull logic against the real ERP without any secret or data reaching a laptop, a log or the repo.
+- **Status:** Workflow added 12/11. First run happens when the Session 2 pull request is opened.

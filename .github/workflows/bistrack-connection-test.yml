@@ -1,0 +1,41 @@
+name: bistrack-connection-test
+
+# Live, read-only test of the planner's own BisTrack API connection (Session 2).
+# The client can only call POST /api/authenticate, POST /api/authenticate/customer
+# and POST /api/businessintelligence/smartview, for SmartViews 893, 894, 845,
+# 846, 847, 837 and 866 (bistrack/client.py).
+#
+# BisTrack data never leaves the runner: exports go to $RUNNER_TEMP, nothing is
+# uploaded as an artifact, and the runner is discarded when the job ends. The
+# log and job summary show only booleans, HTTP status codes, counts, column
+# names and the item codes W1 / LSF25. Secret values are never printed.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'bistrack/**'
+      - '.github/workflows/bistrack-connection-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  connection-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: BisTrack connection test (read-only)
+        env:
+          BISTRACK_API_BASE_URL: ${{ secrets.BISTRACK_API_BASE_URL }}
+          BISTRACK_API_USERNAME: ${{ secrets.BISTRACK_API_USERNAME }}
+          BISTRACK_API_PASSWORD: ${{ secrets.BISTRACK_API_PASSWORD }}
+          # Optional; not created yet. Empty if absent.
+          BISTRACK_CLIENT_SECRET: ${{ secrets.BISTRACK_CLIENT_SECRET }}
+        run: python3 -m bistrack.connection_test
