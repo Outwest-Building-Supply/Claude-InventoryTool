@@ -78,7 +78,7 @@ This is the setup script for a Tenexity App Hub. It records every account, setti
 - **Where:** GitHub organization settings; https://vercel.com/<VERCEL_TEAM>
 - **Who:** Client admin (step 9.1 if the operator lacks org admin rights); operator for 9.2 and 9.3.
 - **Why:** Preview builds for pull requests, kept inside the client's own Vercel team.
-- **Status:** Pending. Operator's Vercel CLI login started 12/11, waiting for browser approval (device login at vercel.com/oauth/device). Then check `vercel teams ls` for `<VERCEL_TEAM>`. Do not import the repo until the GitHub app access and connector access are in place.
+- **Status:** Pending. Operator's Vercel CLI logged in 12/11 with `vercel login` (device login approved in the browser at vercel.com/oauth/device); `vercel teams ls` lists `<VERCEL_TEAM>`. The operator's Vercel connector does not see the team yet. Do not import the repo until the GitHub app access and connector access are in place.
 
 ### 10. Claude Code MCP check on the operator machine
 - **What:** Confirm which Claude Code MCP connections work. GitHub plugin MCP: connected. Supabase and Vercel plugin MCPs: need authentication.
