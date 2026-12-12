@@ -1,5 +1,24 @@
 # Status
 
+## Session 4: nightly load into Supabase (2026-12-11)
+
+**Branch:** `session-4-nightly-load` (off main). **Session 3 is approved (Graham, 2026-12-11): PR #6 merged, failure email confirmed.**
+
+### Done
+
+- Read-only probe (`scripts/probe_smartviews.py`, workflow `bistrack-probe`): 893 rows=70 PASS; 837 rows=28 PASS; 846, 847 and 866 return JSON null (filters not confirmed with Hugh, same as 845). 894 rows=8,959 (Session 3).
+- Migration `supabase/migrations/20261212000000_nightly_load.sql` (**not applied; waits for Graham's yes**): `load_night` (one row per night, running/passed/failed), `load_log` (one row per SmartView pull: row count, pages, complete, pass/fail), `bistrack_sv893`, `bistrack_sv894`, `bistrack_sv846`, `bistrack_sv847`, `bistrack_sv837`, `bistrack_sv866` (one row per BisTrack row as jsonb, tied to the night), views `latest_night` and `latest_good_night` (empty unless the latest night passed, so the planner refuses to run). RLS on every table. Checked on a throwaway local Postgres: all three migrations apply cleanly.
+- `scripts/nightly_load.py` and workflow `bistrack-nightly-load` (08:00 UTC nightly, manual with dry_run and simulate_failure). Any short, null or failed pull, or failed insert, marks the night failed. Pull requests always dry-run and get no Supabase secrets.
+- `tests/test_nightly_load.py`; required tests pass (89).
+
+### Open
+
+- 846, 847, 866 (and 845) need filter names from Hugh. Until then every night is marked failed and the PR dry-run check is red by design.
+- After the migration is applied and merged: two good nights in a row, and one manual run with dry_run off and simulate_failure on to show a night marked failed.
+- Retention: tables keep every night; how many nights to keep is open.
+
+---
+
 ## Session 3: scheduled jobs in GitHub Actions (2026-12-11)
 
 **Branch:** `session-3-scheduled-jobs` (off main; PRs #4 and #5 are merged).

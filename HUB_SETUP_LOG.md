@@ -174,3 +174,10 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Why:** A failed or cut-off pull is noticed the same day instead of silently stale data.
 - **Status:** 12/11: Session 2 approved with 845 deferred. Workflow added; test runs recorded in the pull request.
 
+
+### 19. Nightly BisTrack load into Supabase (Session 4)
+- **What:** Migration `20261212000000_nightly_load.sql` (load_night, load_log, one jsonb staging table per SmartView, latest_good_night view, RLS on) and the `bistrack-nightly-load` workflow using SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (names only).
+- **Where:** The client's Supabase project (after Graham approves the migration) and GitHub Actions.
+- **Who:** Operator builds; Graham approves the migration; Hugh confirms filters for 846, 847, 866.
+- **Why:** The planner reads only a night where every pull was complete, so stale or cut-off data can never reach it.
+- **Status:** 12/11: Session 3 approved (PR #6 merged, failure email confirmed). Migration written and validated locally, not applied. 893 and 837 pull; 846, 847, 866 return null.
