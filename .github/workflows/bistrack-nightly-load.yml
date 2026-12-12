@@ -1,0 +1,88 @@
+name: bistrack-nightly-load
+
+# Nightly BisTrack load into Supabase (Session 4). Counts only.
+#
+# NOTHING LOADS UNTIL GRAHAM APPLIES THE MIGRATION
+# supabase/migrations/20261212000000_nightly_load.sql. Until then a real run
+# prints "tables missing, skipping load": a scheduled run then fails (so it is
+# noticed), a manual run exits cleanly.
+#
+# What a real run does (scripts/nightly_load.py): starts a load_night row
+# ('running'), pulls SmartViews 893, 894, 846, 847, 837 and 866 with the
+# read-only BisTrack client into $RUNNER_TEMP, inserts each into its own
+# bistrack_sv<ID> table, writes one load_log row per view, then marks the night
+# 'passed' only if every pull was complete with rows and every insert
+# succeeded; otherwise 'failed' and the job fails. The planner reads
+# latest_good_night and refuses to run on a night that is not passed.
+#
+# Triggers:
+# - schedule: every night at 08:00 UTC (real load). Scheduled runs only start
+#   from main, so nothing runs on a schedule until this file is merged.
+# - workflow_dispatch: dry_run (default true) pulls and counts only;
+#   simulate_failure forces one view to fail so the night is marked failed
+#   (the "deliberately failed test run"; needs dry_run unticked to be recorded).
+# - pull_request: ALWAYS a dry run. The Supabase secrets are not even passed,
+#   and the loader also forces a dry run on pull_request events.
+#
+# Nothing is uploaded (no artifacts). Secret values, tokens and row data are
+# never printed; the log shows counts and PASS/FAIL only.
+
+on:
+  schedule:
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: pull and count only, write nothing to Supabase'
+        type: boolean
+        default: true
+      simulate_failure:
+        description: 'Force one SmartView to fail so the night is marked failed'
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/bistrack-nightly-load.yml'
+      - 'scripts/nightly_load.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bistrack-nightly-load
+  cancel-in-progress: false
+
+jobs:
+  nightly-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Pull SmartViews and load into Supabase (counts only)
+        env:
+          BISTRACK_API_BASE_URL: ${{ secrets.BISTRACK_API_BASE_URL }}
+          BISTRACK_API_USERNAME: ${{ secrets.BISTRACK_API_USERNAME }}
+          BISTRACK_API_PASSWORD: ${{ secrets.BISTRACK_API_PASSWORD }}
+          # Optional; see bistrack/export.py for the fallback when it is empty.
+          BISTRACK_CLIENT_SECRET: ${{ secrets.BISTRACK_CLIENT_SECRET }}
+          # Not passed on pull requests, so a pull request run cannot write.
+          SUPABASE_URL: ${{ github.event_name != 'pull_request' && secrets.SUPABASE_URL || '' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ github.event_name != 'pull_request' && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
+        run: |
+          args=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            args="--dry-run"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_DRY_RUN" = "true" ]; then args="--dry-run"; fi
+            if [ "$INPUT_SIMULATE_FAILURE" = "true" ]; then args="$args --simulate-failure"; fi
+          fi
+          echo "Running: scripts/nightly_load.py $args"
+          python3 scripts/nightly_load.py $args
