@@ -1,0 +1,72 @@
+name: bistrack-scheduled-pull
+
+# Scheduled, read-only pull of BisTrack SmartView 894 (Session 3). Counts only.
+#
+# What it does: logs in with the planner's own read-only client (bistrack/),
+# pulls every page of SmartView 894 into $RUNNER_TEMP, and prints one line to
+# the log and the job summary:
+#     SmartView 894 rows=N pages=P complete=PASS|FAIL
+# The job fails if the pull fails, is incomplete, or returns 0 rows.
+# The export is never uploaded as an artifact; the runner is discarded when the
+# job ends. Secret values, tokens and row data are never printed.
+#
+# Failure emails (GitHub's own notifications; no extra secrets or mail setup):
+# - A failed SCHEDULED run emails the person who last edited the cron line in
+#   this file (GitHub sends scheduled-run notifications to that user).
+# - A failed MANUAL run (workflow_dispatch) emails whoever started it.
+# - To test the email: Actions > bistrack-scheduled-pull > Run workflow, with
+#   simulate_failure ticked. The last step then fails on purpose.
+# Each person's GitHub notification settings (Settings > Notifications >
+# Actions) must allow email for failed workflows.
+#
+# Scheduled runs only start from the default branch (main). Nothing runs on a
+# schedule until this file is merged to main. The pull_request trigger gives a
+# test run on the pull request itself.
+
+on:
+  schedule:
+    # Weekdays at 11:00 UTC (early morning Toronto: 6:00 EST / 7:00 EDT).
+    # GitHub may start scheduled runs some minutes late.
+    - cron: '0 11 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: 'Fail on purpose after the pull, to test the failure email'
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/bistrack-scheduled-pull.yml'
+      - 'bistrack/**'
+      - 'scripts/scheduled_pull.py'
+
+permissions:
+  contents: read
+
+jobs:
+  scheduled-pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Pull SmartView 894 (read-only, counts only)
+        env:
+          BISTRACK_API_BASE_URL: ${{ secrets.BISTRACK_API_BASE_URL }}
+          BISTRACK_API_USERNAME: ${{ secrets.BISTRACK_API_USERNAME }}
+          BISTRACK_API_PASSWORD: ${{ secrets.BISTRACK_API_PASSWORD }}
+          # Optional; not created yet. Empty if absent. When empty, a non-URL
+          # BISTRACK_API_BASE_URL value is used as the client secret (handled in
+          # bistrack/export.py).
+          BISTRACK_CLIENT_SECRET: ${{ secrets.BISTRACK_CLIENT_SECRET }}
+        run: python3 scripts/scheduled_pull.py
+
+      - name: Simulated failure (notification test)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_failure }}
+        run: |
+          echo "::error title=Simulated failure::simulated failure to test notifications"
+          exit 1

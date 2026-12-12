@@ -1,5 +1,26 @@
 # Status
 
+## Session 3: scheduled jobs in GitHub Actions (2026-12-11)
+
+**Branch:** `session-3-scheduled-jobs` (off main; PRs #4 and #5 are merged).
+
+**Session 2 is approved (Graham, 2026-12-11) with SmartView 845 deferred to next week.** Session 6 and Session 5 are approved and merged.
+
+### Done
+
+- `.github/workflows/bistrack-scheduled-pull.yml`: pulls SmartView 894 on weekdays at 11:00 UTC, by hand (workflow_dispatch) and on this pull request. Prints one line, `SmartView 894 rows=N pages=P complete=PASS|FAIL`. Fails if the pull fails, is incomplete or has 0 rows. Nothing is uploaded.
+- `scripts/scheduled_pull.py` (reuses `bistrack/`, standard library only) and `tests/test_scheduled_pull.py` (6 tests, local fake server). 65 required tests pass locally.
+- Failure email: GitHub's own notifications (no new secrets). A failed scheduled run emails whoever last edited the cron line; a failed manual run emails whoever started it. To test: Actions, bistrack-scheduled-pull, Run workflow, tick simulate_failure.
+- GitHub secrets in place (names only): BISTRACK_API_USERNAME, BISTRACK_API_PASSWORD, BISTRACK_API_BASE_URL (holds the client secret), SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (the last two are for Session 4).
+
+### Open
+
+- Scheduled runs only start from main, so nothing runs on a schedule until this is merged.
+- Failure email is confirmed only when Graham sees it in his inbox.
+- 845 deferred. Row count of 894 should be compared with BisTrack by Hugh (last live count 8,959).
+
+---
+
 ## Session 2: the planner's own read-only BisTrack API connection (2026-12-11)
 
 **Branch:** `session-2-bistrack-api` (also carries the unmerged Session 6 commits).

@@ -166,3 +166,11 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **What:** Open the PR; the `bistrack-connection-test` workflow runs with the repository secrets and prints only booleans, HTTP status codes, row counts and column names. Check: login succeeds, each SmartView pages to a short last page, the oversized-pull guard fails clearly.
 - **Lesson:** BisTrack's SmartView `TotalCount` equals the page size, not the total; never use it alone to decide a pull is complete. Name secrets for what they hold (client secret vs base URL).
 - **Status:** 12/11: login OK, 894 complete (8,959 rows), oversized guard PASS, 845 returns null (pending Hugh).
+
+### 18. Scheduled BisTrack pull and failure email (Session 3)
+- **What:** GitHub Actions workflow `bistrack-scheduled-pull` pulls SmartView 894 on weekdays at 11:00 UTC (and by hand) and reports only rows, pages and PASS/FAIL. Failure email uses GitHub's own notifications, so no extra secrets.
+- **Where:** The client's GitHub repository; secrets named in STATUS.md (values entered by Graham).
+- **Who:** Operator builds; Graham confirms the failure email by running the workflow with simulate_failure ticked.
+- **Why:** A failed or cut-off pull is noticed the same day instead of silently stale data.
+- **Status:** 12/11: Session 2 approved with 845 deferred. Workflow added; test runs recorded in the pull request.
+
