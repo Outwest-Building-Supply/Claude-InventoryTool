@@ -11,6 +11,11 @@
 - `scripts/nightly_load.py` and workflow `bistrack-nightly-load` (08:00 UTC nightly, manual with dry_run and simulate_failure). Any short, null or failed pull, or failed insert, marks the night failed. Pull requests always dry-run and get no Supabase secrets.
 - `tests/test_nightly_load.py`; required tests pass (89).
 
+### Session 4 follow-up (2026-12-11, 9:30 PM ET)
+
+- Migration 20261212000000_nightly_load applied to production with Graham's yes; 8 tables with RLS on, 2 views, security advisors clean. PR #7 merged; the nightly schedule is active on main.
+- First manual failure test: HTTP 403 (42501) on load_night. The project gives service_role no data privileges by default, so nothing was written. Fix: 20261212000001_nightly_load_grants.sql (service_role only). Not applied; waits for Graham's yes.
+
 ### Open
 
 - 846, 847, 866 (and 845) need filter names from Hugh. Until then every night is marked failed and the PR dry-run check is red by design.
