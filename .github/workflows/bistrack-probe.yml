@@ -1,0 +1,31 @@
+name: bistrack-probe
+
+# Read-only probe (Session 4 design input): rows, pages, complete and column
+# names for SmartViews 893, 846, 847, 837, 866. No row data, no artifacts.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/probe_smartviews.py'
+      - '.github/workflows/bistrack-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Probe SmartViews (read-only, counts and column names only)
+        env:
+          BISTRACK_API_BASE_URL: ${{ secrets.BISTRACK_API_BASE_URL }}
+          BISTRACK_API_USERNAME: ${{ secrets.BISTRACK_API_USERNAME }}
+          BISTRACK_API_PASSWORD: ${{ secrets.BISTRACK_API_PASSWORD }}
+          BISTRACK_CLIENT_SECRET: ${{ secrets.BISTRACK_CLIENT_SECRET }}
+        run: python3 scripts/probe_smartviews.py
