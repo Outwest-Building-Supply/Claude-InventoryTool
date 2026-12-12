@@ -14,7 +14,8 @@
 ### Session 4 follow-up (2026-12-11, 9:30 PM ET)
 
 - Migration 20261212000000_nightly_load applied to production with Graham's yes; 8 tables with RLS on, 2 views, security advisors clean. PR #7 merged; the nightly schedule is active on main.
-- First manual failure test: HTTP 403 (42501) on load_night. The project gives service_role no data privileges by default, so nothing was written. Fix: 20261212000001_nightly_load_grants.sql (service_role only). Not applied; waits for Graham's yes.
+- First manual failure test: HTTP 403 (42501) on load_night. The project gives service_role no data privileges by default, so nothing was written. Fix: 20261212000001_nightly_load_grants.sql (service_role only). Applied 10:05 PM ET with Graham's yes.
+- 10:05 PM ET: grants migration applied with Graham's yes (security advisors clean) and PR #8 merged. Manual failure test on main: night 1 marked failed (3 of 6 views passed; 846, 847 null, 866 simulated); load_log has 6 rows; latest_good_night is empty. 893=70, 894=8,959, 837=28 rows loaded.
 
 ### Open
 
