@@ -193,3 +193,14 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Who:** Claude Code encodes; the operator reviews the pull request and approves the migration.
 - **Why:** The owner's decisions become data the planner enforces, each traceable to the question it answers, and nothing waiting on a value is quietly guessed.
 - **Status:** 12/14: done as files. Migration `20261214000000_max_answers.sql` written, NOT applied. Required tests 89 to 113, all passing. 10 pending groups in `docs/pending-answers.md`.
+
+### 21. Build the blocking checks against the error tests (Session 7)
+- **What:**
+  1. Work on a branch (`session-7-order-checks`). The to-do list is the failing error tests (`tests/test_errors.py`, one per past error). Build each check in `planner/checks.py` (helpers under `planner/`) until its test passes. Never skip, weaken or edit a test to pass; change a test only if it contradicts a rule in the tables, and say so.
+  2. Take every value from the rules tables (`rules/*.csv`); keep math in code (`planner/plan.py` as a pure function, so the same input always gives the same answer).
+  3. Pending rules are flagged, never guessed: `pending` / `open_question` rows are not used and the line is flagged with `pending_on`; active rows with `pending_on` are used and flagged; two active rows that disagree are flagged, never picked. Missing input data blocks the line with the reason; it is never read as zero.
+  4. Run the whole suite (`python3 -m unittest discover -s tests -p "test_*.py"`), then `python3 scripts/test_report.py --write`. Every previously required test must still pass.
+- **Where:** Operator machine, in `<LOCAL_PATH>`. Standard library only; no installs, git, network or database commands.
+- **Who:** Claude Code builds; the operator reviews the pull request.
+- **Why:** The rules become hard blocks in code, each proven against the real error it prevents, so a bad sheet can no longer become a draft.
+- **Status:** 12/14: done as files. 14 of 14 error tests pass (before: 14 FAIL not implemented); 127 of 127 tests pass. Error 4 passes on the buyer-maintained customer PO list; the identification convention is still an open decision.
