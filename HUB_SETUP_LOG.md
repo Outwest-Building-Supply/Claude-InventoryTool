@@ -99,7 +99,7 @@ This is the setup script for a Tenexity App Hub. It records every account, setti
 - **Where:** Operator machine, in `<LOCAL_PATH>`. No network calls, no database calls.
 - **Who:** Claude Code builds; operator reviews the pull request, sends the questions email, and approves the migrations.
 - **Why:** Rules become data that code can check, every value traceable to its source, and every disagreement goes to the person who decides.
-- **Status:** Done 12/11 (files only). Migrations NOT applied (waiting on Graham's approval). Supabase branching is not enabled on `<SUPABASE_REF>` (branches list empty), so no preview-branch test yet. 22 questions pending with Max.
+- **Status:** Done 12/11 (files only). Migrations NOT applied (waiting on Graham's approval); applied later on 12/11 (step 13). Supabase branching is not enabled on `<SUPABASE_REF>` (branches list empty), so no preview-branch test yet. 22 questions pending with Max.
 
 ### 12. One test per past error, run on every pull request (Session 6)
 - **What:** Turn every past error into an automated test before the checks that fix them exist:
@@ -180,7 +180,7 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Where:** The client's Supabase project (after Graham approves the migration) and GitHub Actions.
 - **Who:** Operator builds; Graham approves the migration; Hugh confirms filters for 846, 847, 866.
 - **Why:** The planner reads only a night where every pull was complete, so stale or cut-off data can never reach it.
-- **Status:** 12/11: Session 3 approved (PR #6 merged, failure email confirmed). Migration written and validated locally, not applied. 893 and 837 pull; 846, 847, 866 return null.
+- **Status:** 12/11: Session 3 approved (PR #6 merged, failure email confirmed). Migration written and validated locally, not applied. 893 and 837 pull; 846, 847, 866 return null. Later 12/11: the migration and its grants fix (`20261212000001_nightly_load_grants.sql`) applied with Graham's yes (see STATUS.md, Session 4 follow-up).
 
 ### 20. Encode the client owner's answers to the rule questions (2026-12-14 example)
 - **What:**
@@ -193,6 +193,7 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Who:** Claude Code encodes; the operator reviews the pull request and approves the migration.
 - **Why:** The owner's decisions become data the planner enforces, each traceable to the question it answers, and nothing waiting on a value is quietly guessed.
 - **Status:** 12/14: done as files. Migration `20261214000000_max_answers.sql` written, NOT applied. Required tests 89 to 113, all passing. 10 pending groups in `docs/pending-answers.md`.
+- **Status 12/15:** `20261214000000_max_answers.sql` and the follow-up `20261215000000_q18_notes_fix.sql` applied to production with Graham's yes. Lesson: once a delta is applied, pin it by sha256 and start a new delta file for the next CSV change; never edit the applied file (its header keeps saying "NOT applied").
 
 ### 21. Build the blocking checks against the error tests (Session 7)
 - **What:**
@@ -204,3 +205,4 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Who:** Claude Code builds; the operator reviews the pull request.
 - **Why:** The rules become hard blocks in code, each proven against the real error it prevents, so a bad sheet can no longer become a draft.
 - **Status:** 12/14: done as files. 14 of 14 error tests pass (before: 14 FAIL not implemented); 127 of 127 tests pass. Error 4 passes on the buyer-maintained customer PO list; the identification convention is still an open decision.
+- **Status 12/15:** PR #11 merged. The error tests are now a required CI step (`continue-on-error` removed from `.github/workflows/tests.yml`), so any failing error test turns the check red. Step 12's "expected to fail" workflow note no longer applies.

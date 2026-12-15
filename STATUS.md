@@ -1,5 +1,39 @@
 # Status
 
+## Follow-ups (2026-12-15)
+
+**Branch:** `followups-1215`. No git, network or database commands; nothing applied; `rules/*.csv` and `supabase/migrations/` untouched.
+
+### Current state
+
+- `20261214000000_max_answers.sql` and `20261215000000_q18_notes_fix.sql` were **applied to production on 2026-12-15** with Graham's yes. All six migrations are now applied. Their headers still say "NOT applied" (applied files are never edited). Older "not applied" lines below are history.
+- Session 7 (PR #11) is merged: `planner/checks.py` has all 14 checks; `tests/test_errors.py` passes 14/14. Older "stub" / "FAIL (not implemented)" lines below are history.
+
+### Done
+
+- CI: `.github/workflows/tests.yml` now runs the error tests as a required step (`continue-on-error` removed, header comments and step names updated). Any failing error test turns the check red.
+- Stale wording fixed in CLAUDE.md, README.md, rules/README.md, HUB_SETUP_LOG.md (dated status lines added), `planner/__init__.py`, the `tests/test_errors.py` docstring (comment only), `scripts/test_report.py` (report text) and the `scripts/build_rules_seed.py` docstring. `docs/test-status.md` regenerated.
+- Tests: 129 run, all pass (14/14 error tests). `build_rules_seed.py --check`: up to date.
+
+### Sheet builder (wiring the checks into one draft): not started, decisions needed
+
+There is no sheet builder yet: `planner/plan.py` is the stock math for one item, and each check takes its own input shape. No test or doc specifies a draft format, so this was not built. Decisions needed:
+
+1. **Draft shape:** one sheet-line format (item, yard, vendor, qty, unit, category, sheet type: vendor order / transfer / hub) that every check reads from.
+2. **Inputs:** read from Supabase `latest_good_night` staging tables (jsonb per SmartView) or from CSV exports; and which SmartView supplies each field (846, 847, 866 filters still wait on Hugh).
+3. **Which checks per sheet type** (e.g. hub items and GJ hub min/max only on the hub sheet; email routing on the draft email).
+4. **Outcome rule:** any BLOCK stops the draft (CLAUDE.md rule 10); FLAGs go where (a review column on the sheet, or a separate list)?
+5. **Error 4 input:** the customer PO identification convention (still open).
+
+### Leftovers not done (bigger, or need a decision)
+
+- **Pin the Q18 delta in the builder.** `scripts/build_rules_seed.py` still treats `20261215000000_q18_notes_fix.sql` as the current, writable delta. Before the next CSV change: pin its sha256 in `APPLIED_DELTAS` and point `DELTA_PATH` at a new delta file. Needs a new migration file, so not done here.
+- **Migration-header tests.** `tests/test_rules_tables.py` asserts the applied delta files contain "not applied". Harmless (files are frozen), but it reads oddly; a new delta should drop that assertion.
+- **BisTrack filter TODOs** in `bistrack/smartviews.py` and `docs/bistrack-api.md` (845, 846, 847, 866, 893, 837): wait on Hugh.
+- **Error 13 placeholder** truncation-note pattern; **Q11** GJ container min/max resizing (planner math, `docs/pending-answers.md`).
+
+---
+
 ## Session 7: order-sheet blocking checks (2026-12-14)
 
 **Branch:** `session-7-order-checks`. No git, network or database commands; nothing applied; `supabase/migrations/` untouched; no test edited.

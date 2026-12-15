@@ -5,9 +5,9 @@ errors"; decision 3 for test 14). Each test uses real items and numbers from
 the decision record, original/RULES.md, original/buyers.json or rules/*.csv,
 and cites where each number comes from.
 
-These tests call planner/checks.py. The checks are Session 7 work, so most
-tests fail now with NotImplementedError. That is expected: the failing list is
-the to-do list. Do not skip or weaken a test to make it pass.
+These tests call planner/checks.py. All 14 checks were built in Session 7 and
+every test passes; CI runs this module as a required step. Do not skip or
+weaken a test to make it pass.
 
 Run: python3 -m unittest discover -s tests -v
 Report: python3 scripts/test_report.py [--write]
