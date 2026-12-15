@@ -24,12 +24,23 @@ Kept, in a new home (the archived row stays, `same_item_rule_ids` points to the 
 - Eagle ES120BR, SNS120W: item rules pointing to the STI brand rule; check Glenwood's on-order first (HB0036, HB0043)
 - ALL CORBONDHFOW: JM vendor notes (VN0007)
 
+Count check (closed 2026-12-15, a counting difference, not an open question): the reply said "Three of them stay" and "Archive the other 17", but the middle kept bullet covers two notes (ES120BR and SNS120W). So 3 groups = 4 notes kept, and 20 - 4 = 16 stay archived. All 20 are accounted for.
+
 Stay archived, no rule (16; never deleted):
 
 - Eagle: RDTD, LCI329, 58DG8, 12LR12, PF7165, GRL15M, CS1145, MTD8125, 58F9
 - Glenwood Springs: 58F8 (extra on-order most likely National Gypsum pre-buy POs), 58FCC12
 - Grand Junction: `_kraft_buffer`
 - Montrose: EPS1224, CTGRID, 12EXPTB8, BET197
+
+## Open, recorded here only (no row in the rules data is pending)
+
+These have no `pending_on` in the CSVs, so the tests above do not track them. They are listed here so they are not missed.
+
+| Item | Rule(s) | State | What is open | Revisit |
+|---|---|---|---|---|
+| GJ history merges: 58EXPTB8 into 58DS8, 12EXPTB8 into 12DS8 | HM0002, HM0003 | active, unchanged, `pending_on` empty | Set 2026-12-04: the old code's monthly usage is added to the new code's. On 2026-12-15 the GJ skips on the old codes came off (SK0254, SK0255 retired) because GJ now keeps a Durango reserve of those old codes. Whether their past sales should still roll into the new codes (they could count the same sales twice) is not decided. | Before the sheet builder reads sales history. Leave the merges as they are; do not change a merge without the confirmation of whoever set it. |
+| CT grid item label on the Durango hub row | HB0051 | active, label unchanged | The item label still reads "CertainTeed grid (DWS4/DWS6/DWS12-13-20, BET154, 1140CRF1)". DWS6-13-20 and 1140CRF1 are not set up at Durango (2026-12-15, as BisTrack); the notes on HB0051 say so. Read the label as a description, not a stock list. Durango's list is DWS4-13-20 and DWS12-13-20 (flagged until 2027-02-08) and BET154 at 0/0. | Fix the label in the next rules delta that changes `hub_items.csv` for another reason. Not worth a migration alone. |
 
 ## Not pending (for the record)
 
