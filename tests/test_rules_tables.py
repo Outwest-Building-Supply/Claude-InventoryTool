@@ -39,8 +39,10 @@ REQUIRED_NONBLANK = ['source_file', 'source_ref', 'said_by', 'source_date', 'sta
 # outside load is still missing, never used. retired: kept for history, never used.
 STATUSES = {'active', 'open_question', 'pending', 'retired'}
 WITH_Q = {'open_question', 'pending'}
-LATEST_DATE = dt.date(2026, 12, 14)   # Max's answers
-DECISION_RX = r'^Max 2026-12-14 Q\d+$'
+LATEST_DATE = dt.date(2026, 12, 15)   # Max's answers (12/14) and his follow-up reply (12/15)
+# 2026-12-14: the answers to the 22 questions. 2026-12-15: Max's follow-up reply; each of its answers
+# cites the original question it follows up.
+DECISION_RX = r'^Max 2026-12-1[45] Q\d+$'
 ANSWER_SOURCE = 'docs/questions-for-max.md'   # rows created from an answer cite the question
 NEVER_OUT = {'2310', 'DGLW26', 'DGLW424', 'DX24', 'DX422', 'DX216', 'M7'}
 REQUIRED_TABLES = {'vendor_minimums', 'pack_sizes', 'never_out', 'hub_items', 'email_routing', 'rule_inventory'}
@@ -182,9 +184,13 @@ class RulesTablesTest(unittest.TestCase):
             for r in rows:
                 self.assertTrue(os.path.exists(os.path.join(ROOT, r['source_file'])), f'{name} {r["rule_id"]}: {r["source_file"]}')
                 if r['source_file'] == ANSWER_SOURCE:
-                    # A row created from Max's answer cites the question it answers.
+                    # A row created from Max's answer cites the question it answers; a later
+                    # follow-up on the same question may update its decision_ref date.
                     self.assertRegex(r['source_ref'], r'^Q\d+$', f'{name} {r["rule_id"]}')
-                    self.assertEqual(r['decision_ref'], f'Max 2026-12-14 {r["source_ref"]}', f'{name} {r["rule_id"]}')
+                    m = re.match(r'^Max (\d{4}-\d{2}-\d{2}) (Q\d+)$', r['decision_ref'])
+                    self.assertIsNotNone(m, f'{name} {r["rule_id"]}')
+                    self.assertEqual(m.group(2), r['source_ref'], f'{name} {r["rule_id"]}')
+                    self.assertGreaterEqual(m.group(1), r['source_date'], f'{name} {r["rule_id"]}')
                 else:
                     self.assertTrue(r['source_file'].startswith('original/'), f'{name} {r["rule_id"]}: source must be in original/')
 
@@ -401,6 +407,24 @@ class RulesTablesTest(unittest.TestCase):
         code = [line for line in (head + tail).split('\n') if line.strip() and not line.startswith('--')]
         self.assertEqual(code, [], 'the hand-written part must hold comments only')
 
+    def test_new_delta_updates_and_inserts_only(self):
+        # 20261215000001_rules_delta.sql (Max's 2026-12-15 reply): written, NOT applied. Data only:
+        # UPDATEs and INSERTs into rules tables, no deletes, no schema change; the hand-written
+        # head and tail hold comments only.
+        self.assertTrue(os.path.exists(NEW_DELTA), 'the 2026-12-15 delta must be written')
+        mod = load_builder()
+        sql = read(NEW_DELTA)
+        self.assertIn('NOT applied', sql)
+        head, data, tail = mod.split_delta(sql)
+        code = [line for line in (head + tail).split('\n') if line.strip() and not line.startswith('--')]
+        self.assertEqual(code, [], 'the hand-written part must hold comments only')
+        for line in data.split('\n'):
+            if not line or line.startswith('--') or line.startswith('  ('):
+                continue
+            self.assertRegex(line, r'^(update public\.rules_\w+ set |insert into public\.rules_\w+ \()',
+                             f'unexpected statement: {line[:80]}')
+        self.assertNotRegex(sql.lower(), r'\b(delete from|drop|alter table|truncate|grant|create)\b')
+
     def test_no_secrets_in_tables(self):
         rx = re.compile(r'(sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}|password\s*[:=]|api[_-]?key\s*[:=]|BEGIN [A-Z ]*PRIVATE KEY)', re.I)
         for path in glob.glob(os.path.join(RULES_DIR, '*.csv')) + [SEED, MIGRATION] + DELTAS:
@@ -422,6 +446,15 @@ class WriteModeTest(unittest.TestCase):
         self.mod = load_builder(self.tmp)
         self.migrations = os.path.join(self.tmp, 'supabase', 'migrations')
         self.assertTrue(self.mod.DELTA_PATH.startswith(self.tmp))
+        # Start from the applied state: if a not-yet-applied delta exists, drop it from the temp
+        # copy and write the applied state (baseline) into the temp CSVs. The real repo is untouched.
+        if os.path.exists(self.mod.DELTA_PATH):
+            os.remove(self.mod.DELTA_PATH)
+            for name, (header, rows) in self.mod.baseline().items():
+                with open(os.path.join(self.tmp, 'rules', f'{name}.csv'), 'w', newline='') as f:
+                    w = csv.writer(f, lineterminator='\n')
+                    w.writerow(header)
+                    w.writerows(rows)
 
     def run_script(self, *args):
         return subprocess.run([sys.executable, '-I', os.path.join(self.tmp, 'scripts', 'build_rules_seed.py'), *args],
