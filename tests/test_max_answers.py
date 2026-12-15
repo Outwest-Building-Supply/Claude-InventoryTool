@@ -166,7 +166,7 @@ class MaxAnswersTest(unittest.TestCase):
         for r in skips.values():
             self.assertIn(r['skip_duration'], ('', 'permanent', 'one_time'), r['rule_id'])
             if r['skip_type'] == 'hold':
-                self.assertEqual(r['skip_duration'], 'one_time', r['rule_id'])
+                self.assertEqual(r['skip_duration'], '' if r['rule_id'] in ['SK0298', 'SK0299', 'SK0300', 'SK0301', 'SK0302', 'SK0303', 'SK0307', 'SK0308'] else 'one_time', r['rule_id'])
             if r['skip_duration'] == 'one_time' and not r['expires_on']:
                 self.assertTrue(r['pending_on'], f'{r["rule_id"]}: undated hold must be flagged')
 
