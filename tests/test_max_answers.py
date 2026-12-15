@@ -58,11 +58,15 @@ class MaxAnswersTest(unittest.TestCase):
             self.assertEqual(left, [], os.path.basename(path))
 
     def test_every_question_has_a_decision_row(self):
+        # Each question has a row decided on 12/14 or by Max's 12/15 follow-up on it.
         seen = set()
         for path in glob.glob(os.path.join(RULES_DIR, '*.csv')):
             with open(path, newline='') as f:
-                seen |= {r['decision_ref'] for r in csv.DictReader(f) if r['decision_ref']}
-        self.assertEqual({ref(q) for q in range(1, 23)} - seen, set())
+                for r in csv.DictReader(f):
+                    m = re.match(r'^Max 2026-12-1[45] (Q\d+)$', r['decision_ref'])
+                    if m:
+                        seen.add(m.group(1))
+        self.assertEqual({f'Q{q}' for q in range(1, 23)} - seen, set())
 
     def test_q1_ct_tile_one_rule(self):
         self.assertRow('vendor_minimums', 'VM0006', 1, 'active', minimum='4')
@@ -78,8 +82,7 @@ class MaxAnswersTest(unittest.TestCase):
                                          ('PK0232', 'EZCS12-12-15', '600', '30')):
             self.assertRow('pack_sizes', rid, 2, 'active', item=item, pallet_qty=pallet,
                            packs_per_pallet=packs, order_by='full_pallet')
-        r = self.assertRow('pack_sizes', 'PK0189', 2, 'pending', conflict_id='Q2')
-        self.assertIn('GRID Product Data', r['pending_on'])
+        # PK0189 (the other CT grid counts) was answered on 12/15: tests/test_max_reply_1215.py.
 
     def test_q3_sti_is_prepaid_freight_not_a_minimum(self):
         sti = [r for r in table('vendor_minimums') if 'STI' in r['vendor'] or 'Specified' in r['vendor']]
@@ -88,21 +91,26 @@ class MaxAnswersTest(unittest.TestCase):
         self.assertIn('VM0012', r['notes'])
         self.assertIn('VM0013', r['notes'])
 
-    def test_q4_toolpro_glenwood_only(self):
-        self.assertRow('vendor_minimums', 'VM0032', 4, 'active', minimum='800', applies_to_yards='Glenwood Springs')
-        r = self.assertRow('vendor_minimums', 'VM0025', 4, 'pending', conflict_id='Q4')
-        self.assertNotIn('Glenwood', r['applies_to_yards'])
-        self.assertRow('vendor_notes', 'VN0002', 4, 'active', note_type='free_freight_threshold', amount='800')
+    def test_q4_toolpro_glenwood(self):
+        # 12/14: $800 at Glenwood. Extended to every yard on 12/15 (tests/test_max_reply_1215.py).
+        r = by_id('vendor_minimums')['VM0032']
+        self.assertEqual((r['status'], r['minimum'], r['vendor']), ('active', '800', 'ToolPro'))
+        self.assertIn('Glenwood Springs', r['applies_to_yards'].split(';'))
+        n = by_id('vendor_notes')['VN0002']
+        self.assertEqual((n['status'], n['note_type'], n['amount']), ('active', 'free_freight_threshold', '800'))
 
     def test_q5_prime_source_per_yard(self):
-        r = self.assertRow('vendor_minimums', 'VM0033', 5, 'active', minimum='750',
-                           applies_to_yards='Glenwood Springs;Eagle;Grand Junction')
+        # 12/14: $750 per yard at Glenwood, Eagle, GJ. Montrose and Durango added on 12/15.
+        r = by_id('vendor_minimums')['VM0033']
+        self.assertEqual((r['status'], r['minimum']), ('active', '750'))
         self.assertIn('per yard', r['unit'])
-        self.assertRow('vendor_minimums', 'VM0026', 5, 'pending', applies_to_yards='Montrose;Durango')
+        for yard in ('Glenwood Springs', 'Eagle', 'Grand Junction'):
+            self.assertIn(yard, r['applies_to_yards'].split(';'))
 
     def test_q6_ct_grid_durango_by_transfer(self):
         self.assertRow('hub_items', 'HB0050', 6, 'active', hub_yard='Montrose', hub_role='transfer_source')
-        r = self.assertRow('hub_items', 'HB0051', 6, 'active', hub_yard='Durango')
+        r = by_id('hub_items')['HB0051']
+        self.assertEqual((r['status'], r['hub_yard']), ('active', 'Durango'))
         self.assertTrue(r['pending_on'])
 
     def test_q7_glenwood_not_a_carton_hub(self):
@@ -160,13 +168,14 @@ class MaxAnswersTest(unittest.TestCase):
             self.assertRow('item_skips', rid, 18, 'active', skip_duration='permanent')
             self.assertRow('minmax_overrides', mm, 18, 'retired')
         for rid, mm in (('SK0054', 'MM0299'), ('SK0304', 'MM0448'), ('SK0305', 'MM0444'), ('SK0306', 'MM0549')):
-            r = self.assertRow('item_skips', rid, 18, 'active', skip_duration='one_time', expires_on='')
-            self.assertTrue(r['pending_on'])
+            # One-time holds; their expiry dates came on 12/15 (tests/test_max_reply_1215.py).
+            self.assertEqual((skips[rid]['status'], skips[rid]['skip_duration']), ('active', 'one_time'), rid)
             self.assertRow('minmax_overrides', mm, 18, 'active')
         for r in skips.values():
             self.assertIn(r['skip_duration'], ('', 'permanent', 'one_time'), r['rule_id'])
             if r['skip_type'] == 'hold':
-                self.assertEqual(r['skip_duration'], '' if r['rule_id'] in ['SK0298', 'SK0299', 'SK0300', 'SK0301', 'SK0302', 'SK0303', 'SK0307', 'SK0308'] else 'one_time', r['rule_id'])
+                # Every hold is one-time (Q18; the 8 unnamed GJ holds confirmed on 12/15).
+                self.assertEqual(r['skip_duration'], 'one_time', r['rule_id'])
             if r['skip_duration'] == 'one_time' and not r['expires_on']:
                 self.assertTrue(r['pending_on'], f'{r["rule_id"]}: undated hold must be flagged')
 
@@ -193,8 +202,11 @@ class MaxAnswersTest(unittest.TestCase):
         rows = table('notes_archive')
         self.assertEqual([r['note_key'] for r in rows], keys, 'every buyers.json note archived, in order')
         for r in rows:
-            self.assertEqual((r['status'], r['decision_ref']), ('retired', ref(22)), r['rule_id'])
-            self.assertTrue(r['pending_on'], r['rule_id'])
+            # The 20 notes with no same-item rule were decided by Max on 12/15 (no longer pending).
+            self.assertEqual(r['status'], 'retired', r['rule_id'])
+            self.assertIn(r['decision_ref'], (ref(22), 'Max 2026-12-15 Q22'), r['rule_id'])
+            if r['decision_ref'] == ref(22):
+                self.assertTrue(r['pending_on'], r['rule_id'])
             if r['note_date']:
                 self.assertLessEqual(r['note_date'], '2026-12-08', r['rule_id'])
         # Codes and dates only: the note text itself is not copied.

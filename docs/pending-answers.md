@@ -1,6 +1,6 @@
-# Pending items after the answers of 2026-12-14
+# Pending items after the answers of 2026-12-14 and the follow-up of 2026-12-15
 
-All 22 questions in `docs/questions-for-max.md` are answered (provenance in the tables: `decision_ref`, for example `... 2026-12-14 Q13`). Some answers still wait on a value, a file or a BisTrack load. Every such row carries a `pending_on` value in `rules/*.csv`; this list must name each one (checked by `tests/test_max_answers.py`). Item codes only.
+All 22 questions in `docs/questions-for-max.md` are answered (provenance in the tables: `decision_ref`, for example `... 2026-12-14 Q13`). The follow-up reply of 2026-12-15 settled most of what was pending; its rows carry `decision_ref = ... 2026-12-15 Qn`, where Qn is the question each answer follows up. Some answers still wait on a value, a file or a BisTrack load. Every such row carries a `pending_on` value in `rules/*.csv`; this list must name each one (checked by `tests/test_max_answers.py`). Item codes only.
 
 How the planner treats them:
 
@@ -9,28 +9,33 @@ How the planner treats them:
 
 | Q | Item code / scope | Yard(s) | Rule | Status | Waiting on |
 |---|---|---|---|---|---|
-| Q2 | `^(EZCS\|DWS\|WA14\|QSLC)` (CT grid codes other than EZCS4-12-12, EZCS2-12-12, EZCS12-12-15) | all | PK0189 | pending | Pallet counts from GRID Product Data & Weights.xlsx, 5,000 lb tab (SharePoint, Product Information). Not in the repo. |
-| Q4 | ToolPro order minimum (LD, PC10) | Eagle, Grand Junction, Montrose, Durango | VM0025 | pending | Minimum for these yards ($800 is confirmed for Glenwood only, VM0032). |
-| Q5 | Prime Source weekly order minimum | Montrose, Durango | VM0026 | pending | Minimum for the Friday-order yards ($750 per yard is confirmed for Glenwood, Eagle, Grand Junction, VM0033). |
-| Q6 | CT grid (DWS4, DWS6, DWS12-13-20, BET154, 1140CRF1) | Durango | HB0051 | active | Durango's small CT grid min/max values. Durango refills by transfer from Montrose and places no CT grid PO. |
+| Q2 | QST6-13-20, QST8-13-20, QST10-13-20, QST12-13-20, QST14-13-20, QST16-13-20 (pallet of 360 = 30 x 12) | all | PK0233, PK0234, PK0235, PK0236, PK0237, PK0238 | active | The pallet counts are in use. QST is not in the CT grid code pattern `^(EZCS\|DWS\|WA14\|QSLC)` (PK0189, HB0048, VM0004), so confirm QST belongs there (full pallets, 5,000 lb truck minimum, Montrose stocking). |
+| Q5 | Prime Source $45 fuel surcharge | Montrose, Durango | VN0006 | active | Whether the $45 also applies at Glenwood, Eagle and Grand Junction, and whether it is per order. |
+| Q6 | CT grid DWS4-13-20, DWS12-13-20 | Durango | HB0051, SK0445, SK0446 | active | Durango's min/max for these two, set at the Durango sheet hand-over on 2027-02-08. Until then each line is flagged and nothing is suggested (one-time hold to 2027-02-08). BET154 0/0; DWS6-13-20 and 1140CRF1 not set up at Durango (as BisTrack). |
 | Q12 | Eagle stock steel, supplier ClarkDietrich | Eagle | SU0160 | active | BisTrack's Eagle default is still Cemco until the next all-yards file switches it. The planner never leaves the supplier blank on these lines. |
 | Q16 | 3210, min/max 0/0 | Grand Junction | MM0679 | active | BisTrack still shows 9/13; the 0/0 goes on the next all-yards load. |
-| Q18 | LCI329 (one-time hold) | Glenwood Springs | SK0054 | active | Hold expiry date (`expires_on`). |
-| Q18 | DVTSCFT, DVTCP, DVTDM9 (one-time holds) | Grand Junction | SK0304, SK0305, SK0306 | active | Hold expiry dates. |
-| Q18 | DVTSB, DVTSPE, DVTSPFE, DVTFS, DVTSPA, DVTBST, DVTSPF, DVTGM (holds NOT named in Q18: skip type left unset) | Grand Junction | SK0298, SK0299, SK0300, SK0301, SK0302, SK0303, SK0307, SK0308 | active | Skip type (permanent or one-time; not named in the Q18 answer) and expiry dates. Until set, the hold is flagged; where the item has a min/max, min/max wins and the network check still runs. |
-| Q22 | 85 archived buyers.json notes | all | NA0001 to NA0085 (`rules/notes_archive.csv`) | retired | The Q22 answer asks for every note with no matching rule by Wednesday 2026-12-16. Each row lists rules for the same yard and item (`same_item_rule_ids`) as a starting point; a person still has to read the note against them. |
+| Q22 | 65 archived buyers.json notes that have a same-item rule | all | NA0001 to NA0085 (`rules/notes_archive.csv`), except the 20 below | retired | Each row lists rules for the same yard and item (`same_item_rule_ids`) as a starting point; a person still has to read the note against them. |
 
-## Q22: notes with no active rule for the same yard and item
+## Q22: the 20 notes with no same-item rule (decided 2026-12-15)
 
-These 20 have no same-item rule at all, so they are the first ones to check and send (note text is in `original/buyers.json` under each key):
+Kept, in a new home (the archived row stays, `same_item_rule_ids` points to the new rule):
 
-- Eagle: RDTD, LCI329, 58DG8, ES120BR, SNS120W, 12LR12, PF7165, NS1, GRL15M, CS1145, MTD8125, 58F9
-- Glenwood Springs: 58F8, 58FCC12
+- Eagle NS1: vendor part number rule, Prime Source GRL13 (VN0005)
+- Eagle ES120BR, SNS120W: item rules pointing to the STI brand rule; check Glenwood's on-order first (HB0036, HB0043)
+- ALL CORBONDHFOW: JM vendor notes (VN0007)
+
+Stay archived, no rule (16; never deleted):
+
+- Eagle: RDTD, LCI329, 58DG8, 12LR12, PF7165, GRL15M, CS1145, MTD8125, 58F9
+- Glenwood Springs: 58F8 (extra on-order most likely National Gypsum pre-buy POs), 58FCC12
 - Grand Junction: `_kraft_buffer`
 - Montrose: EPS1224, CTGRID, 12EXPTB8, BET197
-- ALL: CORBONDHFOW
 
 ## Not pending (for the record)
 
+- Q2: CT grid pallet counts for QSLC12-14-20, DWS4-13-20, DWS6-13-20, DWS12-13-20, WA14-14 and WA14-9 are in PK0239 to PK0244; PK0189 is the active full-pallet rule (2026-12-15).
+- Q4: ToolPro $800 minimum and free freight at every yard, one account (VM0032, VN0002; VM0025 retired) (2026-12-15).
+- Q5: Prime Source $750 per yard at all five yards (VM0033, VN0003; VM0026 retired). Cutoffs: Montrose Friday 3pm for Tuesday delivery (VM0029); Durango Tuesday 3pm for Thursday delivery (VM0030) (2026-12-15).
+- Q18: every hold now has a date. Expired 2026-12-14: Glenwood LCI329 (SK0054); GJ DVTCP, DVTDM9 (SK0305, SK0306); GJ DVTSB, DVTSPE, DVTSPFE, DVTFS, DVTSPA, DVTBST, DVTGM (SK0298 to SK0303, SK0308). Held until 2027-03-01: GJ DVTSCFT (SK0304), DVTSPF (SK0307). GJ 58EXPTB8 and 12EXPTB8 skips taken off (SK0254, SK0255 retired) (2026-12-15).
 - Q19: the GJ hub defaults (MM0646 to MM0664) are active. They were loaded to BisTrack 12/8; any difference between a row and BisTrack (SV 893) is flagged by the load check, never picked.
 - Q11: the container cadence is about every 6 months (VM0034). The GJ container min/max rows (MM0414 to MM0421) are unchanged (keep BisTrack); resizing them for the new cadence is planner math in Session 7, not a missing value.

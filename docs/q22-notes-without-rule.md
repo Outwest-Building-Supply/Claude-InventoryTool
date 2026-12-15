@@ -2,6 +2,8 @@
 
 Note text is in original/buyers.json under each key. Count: 20
 
+Decided by Max on 2026-12-15 (Q22 follow-up): NS1, ES120BR, SNS120W and CORBONDHFOW are kept in a new home; the other 16 stay archived with no rule. See docs/pending-answers.md and rules/notes_archive.csv.
+
 - Eagle: RDTD
 - Eagle: LCI329
 - Eagle: 58DG8
