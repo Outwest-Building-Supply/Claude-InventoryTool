@@ -17,7 +17,7 @@ How the planner treats them:
 | Q16 | 3210, min/max 0/0 | Grand Junction | MM0679 | active | BisTrack still shows 9/13; the 0/0 goes on the next all-yards load. |
 | Q18 | LCI329 (one-time hold) | Glenwood Springs | SK0054 | active | Hold expiry date (`expires_on`). |
 | Q18 | DVTSCFT, DVTCP, DVTDM9 (one-time holds) | Grand Junction | SK0304, SK0305, SK0306 | active | Hold expiry dates. |
-| Q18 | DVTSB, DVTSPE, DVTSPFE, DVTFS, DVTSPA, DVTBST, DVTSPF, DVTGM (one-time holds; not named in Q18, but every hold is one-time by the same answer) | Grand Junction | SK0298, SK0299, SK0300, SK0301, SK0302, SK0303, SK0307, SK0308 | active | Hold expiry dates. Until a date is set the hold is flagged; where the item has a min/max, min/max wins and the network check still runs. |
+| Q18 | DVTSB, DVTSPE, DVTSPFE, DVTFS, DVTSPA, DVTBST, DVTSPF, DVTGM (holds NOT named in Q18: skip type left unset) | Grand Junction | SK0298, SK0299, SK0300, SK0301, SK0302, SK0303, SK0307, SK0308 | active | Skip type (permanent or one-time; not named in the Q18 answer) and expiry dates. Until set, the hold is flagged; where the item has a min/max, min/max wins and the network check still runs. |
 | Q22 | 85 archived buyers.json notes | all | NA0001 to NA0085 (`rules/notes_archive.csv`) | retired | The Q22 answer asks for every note with no matching rule by Wednesday 2026-12-16. Each row lists rules for the same yard and item (`same_item_rule_ids`) as a starting point; a person still has to read the note against them. |
 
 ## Q22: notes with no active rule for the same yard and item
