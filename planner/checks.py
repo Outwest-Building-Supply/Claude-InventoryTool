@@ -12,6 +12,15 @@ Shared conventions for Session 7:
 - Rules come from the rules tables (rows as dicts read from rules/*.csv).
   Rows with status "open_question" are never used as if answered: the check
   flags the item instead (CLAUDE.md rule 11).
+- Status "pending" (answered, but a value or an outside load is missing) is
+  treated like "open_question": never used, the item is flagged. "retired"
+  rows (losing options, replaced rows, archived notes) are never used and
+  never flagged. An "active" row with pending_on is used, and the check adds
+  a flag carrying pending_on (docs/pending-answers.md).
+- Skips vs min/max (Max 2026-12-14 Q18): item_skips.skip_duration
+  "permanent" wins over an active min/max; "one_time" (a hold) does not: the
+  min/max is used and the network check still runs. A one_time hold with no
+  expires_on is flagged.
 """
 from dataclasses import dataclass, field
 
@@ -130,8 +139,12 @@ def check_deterministic(plan_inputs, runs=2):
 
 # Error 11
 def check_gj_hub_minmax(sheet_minmax, minmax_overrides):
-    """GJ hub min/max: block GJ hub items whose agreed active default is not
-    on the sheet; flag items whose rows are open questions (never use them)."""
+    """GJ hub min/max: block GJ hub items whose agreed active min/max is
+    missing from the sheet or differs from it; flag items whose rows are open
+    questions or pending (never use them). values['applied'] maps
+    (yard, item) -> (min, max) from active rows only; retired rows are ignored.
+    Since Max 2026-12-14 Q13/Q19, GJ 2310 is 80/160 and the GJ hub defaults
+    are active (MM0646 to MM0664)."""
     _todo('GJ hub min/max finished (minmax_overrides.csv, gj_hub_defaults)')
 
 
@@ -153,6 +166,24 @@ def check_pull_complete(pull, max_chars=80000):
 
 
 # Error 14 (decision record decision 3)
-def check_stocked_zero_minmax(setup_rows):
-    """Flag any item with Stocked = Y and min 0 / max 0 at a yard (SV 893)."""
+def check_stocked_zero_minmax(setup_rows, minmax_overrides=None):
+    """Flag any item with Stocked = Y and min 0 / max 0 at a yard (SV 893).
+
+    How a rule-table 0/0 override is treated (decided here for Session 7,
+    after Max 2026-12-14 Q16 set GJ 3210 to 0/0, MM0679):
+    - Decision record decision 3 flags every Stocked Y 0/0 item and names no
+      exception, so an active 0/0 row in minmax_overrides never silences the
+      flag. The finding stays a FLAG (never a block) and its detail carries
+      the override's rule_id and decision_ref, so the reader sees the 0/0 is
+      approved and only the Stocked setting needs a look. Nobody has said
+      whether such an item should become Stocked N; the check does not
+      suggest it.
+    - While BisTrack still shows the old numbers (GJ 3210 is 9/13 until the
+      next all-yards load), SV 893 is not 0/0, so this check does not fire.
+      The planner uses the active rule-table 0/0, and the BisTrack mismatch
+      is reported by check_load_line_by_line as a FLAG carrying the row's
+      pending_on text, never as a block.
+    - minmax_overrides is optional so the Session 6 call
+      check_stocked_zero_minmax(setup_rows) keeps working.
+    """
     _todo('Stocked Y with 0/0 min/max is flagged')

@@ -1,6 +1,6 @@
 # rules/
 
-The planner's rules as data. Built in Session 5 (2026-12-11) from `original/RULES.md` (live from 12/5) and `original/buyers.json`. These CSV files are now the source of truth: change them by pull request, then run `python3 scripts/build_rules_seed.py` and the tests.
+The planner's rules as data. Built in Session 5 (2026-12-11) from `original/RULES.md` (live from 12/5) and `original/buyers.json`. These CSV files are now the source of truth: change them by pull request, then run `python3 scripts/build_rules_seed.py` and the tests. Max's answers to the 22 questions (2026-12-14) are encoded here; see the conventions below.
 
 ## Tables
 
@@ -20,20 +20,31 @@ The planner's rules as data. Built in Session 5 (2026-12-11) from `original/RULE
 | `yards.csv` | Yard names, BisTrack yard codes and branch IDs |
 | `history_merges.csv` | Old codes whose sales history counts toward a new code |
 | `people.csv` | People named in the routing rules, with Outwest addresses |
+| `vendor_notes.csv` | Vendor facts that are not order minimums: prepaid-freight and free-freight amounts, vendor programs (2026-12-14) |
+| `notes_archive.csv` | The 85 old buyers.json per-item notes, retired and kept (Q22). Item codes, dates and note keys only; the text stays in `original/buyers.json` (2026-12-14) |
 | `rule_inventory.csv` | Coverage map: every RULES.md line and every buyers.json key, and where it landed. Repo-only (not loaded into Supabase). |
 
 ## Columns on every row
 
-`source_file`, `source_ref` (RULES.md `§` reference or buyers.json key path), `said_by` (who said it, or `unknown`), `source_date` (YYYY-MM-DD), `status` (`active` or `open_question`), `conflict_id` (Q-number when `open_question`, else blank), `notes`.
+`source_file`, `source_ref` (RULES.md `§` reference or buyers.json key path), `said_by` (who said it, or `unknown`), `source_date` (YYYY-MM-DD), `status` (`active`, `open_question`, `pending` or `retired`), `conflict_id` (Q-number when `open_question` or `pending`, else blank), `notes`, `decision_ref` (who decided and which question, e.g. `Max 2026-12-14 Q13`), `pending_on` (what the row still waits for; blank if nothing).
+
+Rows created from one of Max's answers use `source_file = docs/questions-for-max.md`, `source_ref = Qn`, `said_by = Max`, `source_date = 2026-12-14`. Rows that existed before keep their original source columns; the answer is in `decision_ref` and `notes`. The answer email itself is never copied into the repo.
 
 ## Conventions
 
+- **Statuses.** `active`: used. `open_question`: waits on Max, not used (none left after 2026-12-14). `pending`: answered, but a value or an outside load is still missing; not used, the item is flagged. `retired`: a losing option, a replaced row or an archived note; kept for history, never used, must have a `decision_ref`. An `active` row with `pending_on` is used and the pending item is shown next to it. Every pending item is listed in `docs/pending-answers.md` (a test checks this).
+- **Skips vs min/max (Q18).** `item_skips.skip_duration`: `permanent` (discontinued, closed or not carried) wins over a min/max; `one_time` (every hold) expires, so the min/max wins and the network check still runs. `expires_on` is when a hold ends; a hold without one is flagged (`pending_on`). Skip rows that never overlap a min/max keep `skip_duration` blank.
 - **Open questions are not used.** A row with `status = open_question` waits on Max (see `docs/questions-for-max.md`). The planner flags the item instead of guessing. When two sources disagree, both rows are kept with the same Q-number.
 - **Dates.** `source_date` is the latest dated attribution in the source entry (for example "Max 12/5" gives 2026-12-05). If the entry has no date: RULES.md rows use the file's live date 2026-12-05; buyers.json rows use 2026-12-08 (buyers.json has no file date; 12/8 is the latest date found in it). Either case is stated in `notes`.
 - **said_by** is taken from the "Name M/D" attributions in the source text, joined with `+` when several people are named.
 - **`yard = ALL`** applies to every yard. A yard-specific row wins over an `ALL` row for the same item (for example Montrose CB8/9/10/12 stay on Western Pacific).
 - **`match_type`** says how `item` is matched: `code`, `code_regex`, `desc_regex`, `category` (described in words), `supplier`, `brand_name`, `product_group`, `line_group`, `name_only`.
 - **rule_inventory status** describes the mapping, not whether the rule is in force: `open_question` means the rule is tied to a question; destination `superseded` means a later rule in the same files replaced it.
+
+## Migrations
+
+- `20261211000000_rules_tables.sql` and `20261211000001_rules_seed.sql` (Session 5) are applied to production. The seed is frozen: `scripts/build_rules_seed.py` pins its sha256 and reads it back as the baseline.
+- `20261214000000_max_answers.sql` (not applied; needs Graham's yes) adds the new statuses and columns and the two new tables, and, between its BEGIN/END GENERATED DATA markers, the DELETE / UPDATE / INSERT statements that turn the applied seed into today's CSVs. `python3 scripts/build_rules_seed.py` regenerates that part; `tests/test_rules_tables.py` replays it on the seed and compares with the CSVs.
 
 ## How the tables were built
 
