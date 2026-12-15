@@ -1,5 +1,37 @@
 # Status
 
+## Session 7: order-sheet blocking checks (2026-12-14)
+
+**Branch:** `session-7-order-checks`. No git, network or database commands; nothing applied; `supabase/migrations/` untouched; no test edited.
+
+### Done
+
+- `planner/checks.py`: all 14 checks built (no stubs left). Each reads its values from the rules tables passed in; blocks stop the draft, flags go to a person.
+- `planner/rules.py` (new): table loading, status handling (active / pending / open_question / retired), item matching (code, code_regex, desc_regex, category), yard scope.
+- `planner/plan.py` (new): one item's stock position as a pure function: free = on hand minus allocated; network supply = free at every yard + open POs; transfers reported, never added; on order from one source only (no double count).
+- Pending items are flagged, never guessed: `status = pending` rows are not used and the line gets a FLAG carrying `pending_on` (e.g. VM0025 ToolPro outside Glenwood, VM0026, PK0189 other CT grid pallet counts); active rows with `pending_on` are used and flagged (e.g. MM0679 GJ 3210 0/0 vs BisTrack 9/13, shown by the load check). Two active rows that disagree are flagged, never picked (rule 11).
+- Missing input is never read as zero: a line that cannot be checked (no stock row, no 12-month sales, unknown BranchCode, no reported row count) is blocked with the reason.
+- `docs/test-status.md` regenerated.
+
+### Tests
+
+- Before: 127 tests; 113 required passing; 14 error tests FAIL (not implemented).
+- After: 127 tests, all passing (113 required + 14 error tests). `scripts/test_report.py --counts`: total=14 pass=14 not_implemented=0 other=0.
+
+### Still open (no test blocked)
+
+- **Error 4 (customer POs):** passes using today's buyer-maintained list, but how customer PO lines are identified in BisTrack is still an open decision (no PO-to-SO link). Every exclusion is flagged for a person; the test keeps its `needs_decision` marker.
+- **Error 13:** `check_pull_complete` checks pasted connector text. The truncation-note pattern is a placeholder; the API client (`bistrack/client.py`) raises its own `IncompletePullError` and never produces this text.
+- **Error 6:** a hub sheet line with no category and no code row in `hub_items` (e.g. DGLW424, a USG grid item covered only by the category row HB0002) is flagged to confirm its category, not blocked or passed silently. The sheet builder should pass each line's category.
+- **Error 1:** minimums in % of a JM truck need `jm_truck_factors`, and $ minimums need a line amount; lines that can't be counted are flagged and the total says so.
+- **Error 11:** scope is every GJ item with a `gj_hub_defaults` row (38 rows), so a sheet missing any agreed GJ hub min/max (including the agreed 0/0 items) is blocked.
+
+### Next
+
+- Graham reviews the PR. Then: make the error tests a required step in `.github/workflows/tests.yml` (drop `continue-on-error`), and wire the checks into the sheet builder so one draft runs every check.
+
+---
+
 ## Max's answers 2026-12-14
 
 **Branch:** `rules-max-answers-1214` (off main). Max answered all 22 rule questions (reply 2026-12-14). Every answer is now in `rules/*.csv` with provenance `decision_ref = "Max 2026-12-14 Qn"`; the email itself is not in the repo.
