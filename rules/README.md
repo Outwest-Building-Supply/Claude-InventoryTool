@@ -44,7 +44,9 @@ Rows created from one of Max's answers use `source_file = docs/questions-for-max
 ## Migrations
 
 - `20261211000000_rules_tables.sql` and `20261211000001_rules_seed.sql` (Session 5) are applied to production. The seed is frozen: `scripts/build_rules_seed.py` pins its sha256 and reads it back as the baseline.
-- `20261214000000_max_answers.sql` (not applied; needs Graham's yes) adds the new statuses and columns and the two new tables, and, between its BEGIN/END GENERATED DATA markers, the DELETE / UPDATE / INSERT statements that turn the applied seed into today's CSVs. `python3 scripts/build_rules_seed.py` regenerates that part; `tests/test_rules_tables.py` replays it on the seed and compares with the CSVs.
+- `20261214000000_max_answers.sql` adds the new statuses and columns and the two new tables, and, between its BEGIN/END GENERATED DATA markers, the DELETE / UPDATE / INSERT statements that turned the applied seed into the CSVs of 2026-12-14. Applied to production on 2026-12-15 (Graham's yes); now frozen and pinned by sha256 like the seed.
+- `20261215000000_q18_notes_fix.sql` corrects the notes on 8 Q18 holds (UPDATEs of `notes` only). It is the current delta in `scripts/build_rules_seed.py`; `tests/test_rules_tables.py` replays the deltas on the seed and compares with the CSVs. Applied to production on 2026-12-15 (Graham's yes).
+- Both files' headers still say "NOT applied": applied migrations are never edited. The next CSV change needs a new delta migration on top of the Q18 fix (see the `build_rules_seed.py` docstring); don't run the script in write mode before that.
 
 ## How the tables were built
 

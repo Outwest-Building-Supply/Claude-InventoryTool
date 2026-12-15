@@ -3,18 +3,17 @@ name: tests
 # Runs the tests on each pull request and on pushes to main. Stdlib unittest
 # only: nothing installed, no secrets, no network, nothing uploaded.
 #
-# How the check stays honest while Session 7 is still to do:
+# Three steps, all required (since 2026-12-15, when Session 7 made all 14
+# error tests pass):
 # - "Required tests" runs every tests/test_*.py module except test_errors.py
 #   (the list is computed, so new test files are included automatically). Any
 #   failure here fails the job.
-# - "Session 6 error tests" runs tests/test_errors.py with continue-on-error.
-#   Its tests call planner/checks.py, whose checks are Session 7 stubs, so they
-#   fail with NotImplementedError until built. The step shows as failed in the
-#   log, but does not turn the check red.
-# - "Error test report" writes the pass/fail table to the job summary and a
-#   warning annotation with the real counts (the Session 7 to-do list). It
-#   fails the job if any error test fails for a reason other than "not
-#   implemented" (FAIL (other)), so a real breakage still turns the check red.
+# - "Error tests" runs tests/test_errors.py (one test per past error, calling
+#   the checks in planner/checks.py). Any failure fails the job.
+# - "Error test report" (runs even after a failure) writes the pass/fail table
+#   to the job summary, adds a warning annotation if any error test is not
+#   passing, and fails the job if any error test fails for a reason other than
+#   "not implemented" (FAIL (other)).
 
 on:
   pull_request:
@@ -41,8 +40,7 @@ jobs:
           echo "Running: $mods"
           python3 -m unittest $mods -v
 
-      - name: Session 6 error tests (to-do list, expected to fail until Session 7)
-        continue-on-error: true
+      - name: Error tests (must pass)
         run: python3 -m unittest tests.test_errors -v
 
       - name: Error test report
@@ -62,7 +60,7 @@ jobs:
           fi
           failing=$((total - passed))
           if [ "$failing" -gt 0 ]; then
-            echo "::warning title=Session 6 to-do::$failing of $total error tests fail (expected until Session 7)"
+            echo "::warning title=Error tests::$failing of $total error tests do not pass"
           fi
           if [ "$rc" -ne 0 ]; then
             echo "::error title=Error tests broken::$other error test(s) fail for a reason other than not implemented (FAIL (other)); see the job summary"
