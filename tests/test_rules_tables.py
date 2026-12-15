@@ -10,6 +10,10 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,9 +22,12 @@ QUESTIONS = os.path.join(ROOT, 'docs', 'questions-for-max.md')
 MIGRATION = os.path.join(ROOT, 'supabase', 'migrations', '20261211000000_rules_tables.sql')
 SEED = os.path.join(ROOT, 'supabase', 'migrations', '20261211000001_rules_seed.sql')
 MAX_ANSWERS = os.path.join(ROOT, 'supabase', 'migrations', '20261214000000_max_answers.sql')   # applied, frozen
-DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261215000000_q18_notes_fix.sql')        # current delta
-DELTAS = [MAX_ANSWERS, DELTA]   # data deltas on top of the seed, in apply order
-RULES_MIGRATIONS = [MIGRATION, MAX_ANSWERS, DELTA]   # schema, in apply order
+Q18_FIX = os.path.join(ROOT, 'supabase', 'migrations', '20261215000000_q18_notes_fix.sql')      # applied, frozen
+NEW_DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261215000001_rules_delta.sql')     # write target (may not exist)
+APPLIED_DELTAS = [MAX_ANSWERS, Q18_FIX]   # applied data deltas on top of the seed, in apply order
+# Data deltas on top of the seed, in apply order (the new delta only once it has been written).
+DELTAS = APPLIED_DELTAS + ([NEW_DELTA] if os.path.exists(NEW_DELTA) else [])
+RULES_MIGRATIONS = [MIGRATION] + DELTAS   # schema, in apply order
 Q18_NOTES_IDS = ['SK0298', 'SK0299', 'SK0300', 'SK0301', 'SK0302', 'SK0303', 'SK0307', 'SK0308']
 RULES_MD = os.path.join(ROOT, 'original', 'RULES.md')
 BUYERS = os.path.join(ROOT, 'original', 'buyers.json')
@@ -85,8 +92,8 @@ def migration_columns():
     return out
 
 
-def load_builder():
-    spec = importlib.util.spec_from_file_location('build_rules_seed', os.path.join(ROOT, 'scripts', 'build_rules_seed.py'))
+def load_builder(root=ROOT):
+    spec = importlib.util.spec_from_file_location('build_rules_seed', os.path.join(root, 'scripts', 'build_rules_seed.py'))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -273,26 +280,43 @@ class RulesTablesTest(unittest.TestCase):
         self.assertEqual(mod.seed_sha256(text), mod.SEED_SHA256, 'the applied seed migration changed')
         self.assertEqual(mod.format_seed(mod.parse_seed(text)), text, 'seed parser does not round-trip')
 
-    def test_applied_max_answers_frozen(self):
-        # 20261214000000_max_answers.sql is applied to production: never edit or regenerate it.
+    def test_applied_deltas_frozen(self):
+        # 20261214000000_max_answers.sql and 20261215000000_q18_notes_fix.sql are applied to
+        # production: never edit or regenerate them. Both are pinned, in apply order.
         mod = load_builder()
         self.assertEqual(mod.seed_sha256(read(MAX_ANSWERS)), mod.MAX_ANSWERS_SHA256,
                          'the applied max_answers migration changed')
-        self.assertEqual(mod.APPLIED_DELTAS, [(MAX_ANSWERS, mod.MAX_ANSWERS_SHA256)])
-        self.assertEqual(mod.DELTA_PATH, DELTA)
+        self.assertEqual(mod.seed_sha256(read(Q18_FIX)), mod.Q18_NOTES_FIX_SHA256,
+                         'the applied q18_notes_fix migration changed')
+        self.assertEqual(mod.APPLIED_DELTAS, [(MAX_ANSWERS, mod.MAX_ANSWERS_SHA256),
+                                              (Q18_FIX, mod.Q18_NOTES_FIX_SHA256)])
+        self.assertEqual(mod.applied_files(), [(SEED, mod.SEED_SHA256)] + mod.APPLIED_DELTAS)
+        self.assertEqual(mod.DELTA_PATH, NEW_DELTA)
+        self.assertNotIn(mod.DELTA_PATH, [p for p, _ in mod.applied_files()])
         self.assertEqual(mod.frozen_problems(), [])
+        self.assertIn('NOT applied', mod.DELTA_HEADER)
 
     def test_delta_migration_up_to_date(self):
         mod = load_builder()
-        # Current delta: regenerated in memory from the baseline (seed + max_answers) to the CSVs.
-        self.assertEqual(read(DELTA), mod.build_delta_file(),
-                         'delta migration is stale: run python3 scripts/build_rules_seed.py')
-        # Frozen delta: the generator still reproduces its data block from the seed to the state
-        # it leaves (the baseline), so the replay in baseline() is faithful.
-        seed = mod.parse_seed(read(SEED))
-        _, data, _ = mod.split_delta(read(MAX_ANSWERS))
-        self.assertEqual(data, '\n' + mod.build_delta_data(seed, mod.baseline()),
-                         'max_answers data block does not round-trip through apply_delta_data')
+        # New delta: if the CSVs equal the applied state there is no file and none is needed;
+        # otherwise it must exist and match what the generator produces in memory.
+        expected = mod.build_delta_file()
+        if os.path.exists(NEW_DELTA):
+            self.assertEqual(read(NEW_DELTA), expected,
+                             'delta migration is stale: run python3 scripts/build_rules_seed.py')
+        else:
+            self.assertIsNone(expected, 'CSVs changed but no new delta: run python3 scripts/build_rules_seed.py')
+        self.assertTrue(mod.check()[0], mod.check()[1])
+        # Applied deltas: the generator still reproduces each data block from the state before it
+        # to the state after it, so the replay in baseline() is faithful.
+        state = mod.parse_seed(read(SEED))
+        for path in APPLIED_DELTAS:
+            _, data, _ = mod.split_delta(read(path))
+            after = mod.apply_delta_data(state, data)
+            self.assertEqual(data, '\n' + mod.build_delta_data(state, after),
+                             f'{os.path.basename(path)} data block does not round-trip through apply_delta_data')
+            state = after
+        self.assertEqual(state, mod.baseline())
 
     def test_delta_replayed_on_seed_equals_csvs(self):
         """Independent of the generator: replay the SQL in both delta files, in order,
@@ -344,7 +368,9 @@ class RulesTablesTest(unittest.TestCase):
     def test_delta_migration_safe(self):
         sql = read(MAX_ANSWERS)
         low = sql.lower()
-        self.assertIn('not applied', low)
+        # Applied state: the file is byte-for-byte the one applied to production (its pin).
+        mod = load_builder()
+        self.assertEqual(mod.file_sha256(MAX_ANSWERS), mod.MAX_ANSWERS_SHA256)
         self.assertNotRegex(low, r'\b(truncate|grant|drop table|drop column|alter table [^;]* rename)\b')
         for m in re.finditer(r'^\s*drop\b.*$', low, re.M):
             self.fail(f'unexpected drop: {m.group(0)}')
@@ -360,8 +386,9 @@ class RulesTablesTest(unittest.TestCase):
         # 20261215000000_q18_notes_fix.sql: no schema change, no deletes, no inserts; exactly one
         # UPDATE per listed rule_id in rules_item_skips, and it sets notes only.
         mod = load_builder()
-        sql = read(DELTA)
-        self.assertIn('not applied', sql.lower())
+        sql = read(Q18_FIX)
+        # Applied state: the file is byte-for-byte the one applied to production (its pin).
+        self.assertEqual(mod.file_sha256(Q18_FIX), mod.Q18_NOTES_FIX_SHA256)
         head, data, tail = mod.split_delta(sql)
         stmts = [line for line in data.split('\n') if line and not line.startswith('--')]
         rx = re.compile(r"^update public\.rules_item_skips set notes = '(?:[^']|'')*' where rule_id = '(SK\d{4})';$")
@@ -378,6 +405,135 @@ class RulesTablesTest(unittest.TestCase):
         rx = re.compile(r'(sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}|password\s*[:=]|api[_-]?key\s*[:=]|BEGIN [A-Z ]*PRIVATE KEY)', re.I)
         for path in glob.glob(os.path.join(RULES_DIR, '*.csv')) + [SEED, MIGRATION] + DELTAS:
             self.assertIsNone(rx.search(read(path)), f'possible secret in {path}')
+
+
+class WriteModeTest(unittest.TestCase):
+    """scripts/build_rules_seed.py write mode never touches an applied migration.
+    Runs against a temporary copy of rules/, supabase/migrations/ and the script, so the
+    real repository is never written."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='rules_seed_test_')
+        self.addCleanup(shutil.rmtree, self.tmp)
+        shutil.copytree(RULES_DIR, os.path.join(self.tmp, 'rules'))
+        shutil.copytree(os.path.join(ROOT, 'supabase', 'migrations'), os.path.join(self.tmp, 'supabase', 'migrations'))
+        os.makedirs(os.path.join(self.tmp, 'scripts'))
+        shutil.copy2(os.path.join(ROOT, 'scripts', 'build_rules_seed.py'), os.path.join(self.tmp, 'scripts'))
+        self.mod = load_builder(self.tmp)
+        self.migrations = os.path.join(self.tmp, 'supabase', 'migrations')
+        self.assertTrue(self.mod.DELTA_PATH.startswith(self.tmp))
+
+    def run_script(self, *args):
+        return subprocess.run([sys.executable, '-I', os.path.join(self.tmp, 'scripts', 'build_rules_seed.py'), *args],
+                              capture_output=True, text=True, cwd=self.tmp)
+
+    def snapshot(self):
+        """name -> bytes for every migration file in the temp copy."""
+        out = {}
+        for name in sorted(os.listdir(self.migrations)):
+            with open(os.path.join(self.migrations, name), 'rb') as f:
+                out[name] = f.read()
+        return out
+
+    def edit_csv_cell(self, table, column, value):
+        """Change one cell of the first row of rules/<table>.csv in the temp copy. Returns its rule_id."""
+        path = os.path.join(self.tmp, 'rules', f'{table}.csv')
+        with open(path, newline='') as f:
+            rows = list(csv.reader(f))
+        col = rows[0].index(column)
+        self.assertNotEqual(rows[1][col], value)
+        rows[1][col] = value
+        with open(path, 'w', newline='') as f:
+            csv.writer(f, lineterminator='\n').writerows(rows)
+        return rows[1][0]
+
+    def test_no_change_writes_nothing(self):
+        before = self.snapshot()
+        r = self.run_script('--check')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.snapshot(), before, 'write mode changed or created a file with no CSV change')
+        self.assertFalse(os.path.exists(self.mod.DELTA_PATH))
+
+    def test_csv_change_writes_only_new_delta(self):
+        before = self.snapshot()
+        rid = self.edit_csv_cell('item_skips', 'notes', "test note, with 'quotes'")
+        r = self.run_script('--check')
+        self.assertEqual(r.returncode, 1, '--check must fail until the new delta is written')
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        after = self.snapshot()
+        new_name = os.path.basename(self.mod.DELTA_PATH)
+        self.assertEqual(set(after) - set(before), {new_name}, 'write mode must create only the new delta')
+        for name, data in before.items():
+            self.assertEqual(after[name], data, f'{name} changed: applied files must stay byte-identical')
+        r = self.run_script('--check')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # Second run is a no-op on the written file.
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.snapshot(), after)
+        text = after[new_name].decode()
+        self.assertTrue(text.startswith(self.mod.DELTA_HEADER))
+        _, data, _ = self.mod.split_delta(text)
+        stmts = [line for line in data.split('\n') if line and not line.startswith('--')]
+        self.assertEqual(stmts, [f"update public.rules_item_skips set notes = 'test note, with ''quotes''' "
+                                 f"where rule_id = '{rid}';"])
+
+    def test_in_memory_change_produces_only_that_delta(self):
+        before = self.snapshot()
+        base = self.mod.baseline()
+        current = {n: (list(h), [list(r) for r in rows]) for n, (h, rows) in self.mod.read_csv_tables().items()}
+        self.assertFalse(self.mod.has_statements(self.mod.build_delta_data(base, current)),
+                         'CSVs should equal the applied state')
+        header, rows = current['never_out']
+        col = header.index('notes')
+        rows[0][col] = 'changed in memory'
+        data = self.mod.build_delta_data(base, current)
+        stmts = [line for line in data.split('\n') if line and not line.startswith('--')]
+        self.assertEqual(stmts, [f"update public.rules_never_out set notes = 'changed in memory' "
+                                 f"where rule_id = '{rows[0][0]}';"])
+        replayed = self.mod.apply_delta_data(base, data)
+        r_header, r_rows = replayed['never_out']
+        got = {r[0]: dict(zip(r_header, r)) for r in r_rows}
+        self.assertEqual(sorted(got), sorted(r[0] for r in rows))
+        for r in rows:
+            for c, v in zip(header, r):
+                self.assertEqual(got[r[0]].get(c, ''), v, f'never_out {r[0]} {c}')
+        self.assertEqual(self.snapshot(), before, 'building a delta in memory must write nothing')
+
+    def test_refuses_applied_target(self):
+        self.edit_csv_cell('item_skips', 'notes', 'would be written')
+        before = self.snapshot()
+        for path, _ in self.mod.applied_files():
+            self.mod.DELTA_PATH = path
+            with self.assertRaises(self.mod.RefuseWrite):
+                self.mod.write_delta()
+            self.assertFalse(self.mod.check()[0])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refuses_target_matching_a_pin(self):
+        # A differently named file whose content is an applied migration is refused too.
+        self.edit_csv_cell('item_skips', 'notes', 'would be written')
+        shutil.copy2(os.path.join(self.migrations, os.path.basename(Q18_FIX)), self.mod.DELTA_PATH)
+        before = self.snapshot()
+        with self.assertRaises(self.mod.RefuseWrite):
+            self.mod.write_delta()
+        r = self.run_script()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('refusing', r.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_check_detects_changed_applied_file(self):
+        path = os.path.join(self.migrations, os.path.basename(Q18_FIX))
+        with open(path, 'a') as f:
+            f.write('-- tampered\n')
+        before = self.snapshot()
+        self.assertEqual(self.mod.frozen_problems(), [os.path.basename(Q18_FIX)])
+        self.assertEqual(self.run_script('--check').returncode, 1)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.snapshot(), before)
 
 
 if __name__ == '__main__':

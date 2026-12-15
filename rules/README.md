@@ -45,8 +45,9 @@ Rows created from one of Max's answers use `source_file = docs/questions-for-max
 
 - `20261211000000_rules_tables.sql` and `20261211000001_rules_seed.sql` (Session 5) are applied to production. The seed is frozen: `scripts/build_rules_seed.py` pins its sha256 and reads it back as the baseline.
 - `20261214000000_max_answers.sql` adds the new statuses and columns and the two new tables, and, between its BEGIN/END GENERATED DATA markers, the DELETE / UPDATE / INSERT statements that turned the applied seed into the CSVs of 2026-12-14. Applied to production on 2026-12-15 (Graham's yes); now frozen and pinned by sha256 like the seed.
-- `20261215000000_q18_notes_fix.sql` corrects the notes on 8 Q18 holds (UPDATEs of `notes` only). It is the current delta in `scripts/build_rules_seed.py`; `tests/test_rules_tables.py` replays the deltas on the seed and compares with the CSVs. Applied to production on 2026-12-15 (Graham's yes).
-- Both files' headers still say "NOT applied": applied migrations are never edited. The next CSV change needs a new delta migration on top of the Q18 fix (see the `build_rules_seed.py` docstring); don't run the script in write mode before that.
+- `20261215000000_q18_notes_fix.sql` corrects the notes on 8 Q18 holds (UPDATEs of `notes` only). Applied to production on 2026-12-15 (Graham's yes); now frozen and pinned by sha256.
+- Both files' headers still say "NOT applied": applied migrations are never edited. The tests check them against their pins instead.
+- The next CSV change goes in a new file, `20261215000001_rules_delta.sql` (`DELTA_PATH` in `scripts/build_rules_seed.py`). Edit the CSVs, then run `python3 scripts/build_rules_seed.py`: it creates that file (header plus generated data) only when the CSVs differ from the applied state, and refuses to write any applied or pinned file. `--check` verifies every pin and fails until the new delta is written and up to date. `tests/test_rules_tables.py` replays the deltas on the seed and compares with the CSVs. Like every migration, the new file is applied only with Graham's approval; once applied, pin it in `APPLIED_DELTAS` and point `DELTA_PATH` at the next new file.
 
 ## How the tables were built
 
