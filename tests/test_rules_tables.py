@@ -17,8 +17,11 @@ RULES_DIR = os.path.join(ROOT, 'rules')
 QUESTIONS = os.path.join(ROOT, 'docs', 'questions-for-max.md')
 MIGRATION = os.path.join(ROOT, 'supabase', 'migrations', '20261211000000_rules_tables.sql')
 SEED = os.path.join(ROOT, 'supabase', 'migrations', '20261211000001_rules_seed.sql')
-DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261214000000_max_answers.sql')
-RULES_MIGRATIONS = [MIGRATION, DELTA]   # schema, in apply order
+MAX_ANSWERS = os.path.join(ROOT, 'supabase', 'migrations', '20261214000000_max_answers.sql')   # applied, frozen
+DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261215000000_q18_notes_fix.sql')        # current delta
+DELTAS = [MAX_ANSWERS, DELTA]   # data deltas on top of the seed, in apply order
+RULES_MIGRATIONS = [MIGRATION, MAX_ANSWERS, DELTA]   # schema, in apply order
+Q18_NOTES_IDS = ['SK0298', 'SK0299', 'SK0300', 'SK0301', 'SK0302', 'SK0303', 'SK0307', 'SK0308']
 RULES_MD = os.path.join(ROOT, 'original', 'RULES.md')
 BUYERS = os.path.join(ROOT, 'original', 'buyers.json')
 
@@ -270,19 +273,46 @@ class RulesTablesTest(unittest.TestCase):
         self.assertEqual(mod.seed_sha256(text), mod.SEED_SHA256, 'the applied seed migration changed')
         self.assertEqual(mod.format_seed(mod.parse_seed(text)), text, 'seed parser does not round-trip')
 
+    def test_applied_max_answers_frozen(self):
+        # 20261214000000_max_answers.sql is applied to production: never edit or regenerate it.
+        mod = load_builder()
+        self.assertEqual(mod.seed_sha256(read(MAX_ANSWERS)), mod.MAX_ANSWERS_SHA256,
+                         'the applied max_answers migration changed')
+        self.assertEqual(mod.APPLIED_DELTAS, [(MAX_ANSWERS, mod.MAX_ANSWERS_SHA256)])
+        self.assertEqual(mod.DELTA_PATH, DELTA)
+        self.assertEqual(mod.frozen_problems(), [])
+
     def test_delta_migration_up_to_date(self):
         mod = load_builder()
+        # Current delta: regenerated in memory from the baseline (seed + max_answers) to the CSVs.
         self.assertEqual(read(DELTA), mod.build_delta_file(),
                          'delta migration is stale: run python3 scripts/build_rules_seed.py')
+        # Frozen delta: the generator still reproduces its data block from the seed to the state
+        # it leaves (the baseline), so the replay in baseline() is faithful.
+        seed = mod.parse_seed(read(SEED))
+        _, data, _ = mod.split_delta(read(MAX_ANSWERS))
+        self.assertEqual(data, '\n' + mod.build_delta_data(seed, mod.baseline()),
+                         'max_answers data block does not round-trip through apply_delta_data')
 
     def test_delta_replayed_on_seed_equals_csvs(self):
-        """Independent of the generator: replay the SQL in the delta file on the
-        applied seed and compare with the CSVs, row by row and column by column."""
+        """Independent of the generator: replay the SQL in both delta files, in order,
+        on the applied seed and compare with the CSVs, row by row and column by column."""
         mod = load_builder()
         base = mod.parse_seed(read(SEED))
         db = {n: {r[0]: dict(zip(h, r)) for r in rows} for n, (h, rows) in base.items()}
-        _, data, _ = mod.split_delta(read(DELTA))
-        text = data
+        for path in DELTAS:
+            _, data, _ = mod.split_delta(read(path))
+            self._replay(mod, db, data)
+        for name, (header, rows) in self.tables.items():
+            if name in REPO_ONLY:
+                continue
+            got = db.get(name, {})
+            self.assertEqual(sorted(got), sorted(r['rule_id'] for r in rows), f'{name}: rule_ids differ after replay')
+            for r in rows:
+                for c in header:
+                    self.assertEqual(got[r['rule_id']].get(c, ''), r[c], f'{name} {r["rule_id"]} {c}')
+
+    def _replay(self, mod, db, text):
         pos = 0
         ins = re.compile(r'insert into public\.rules_(\w+) \(([^)]*)\) values\n')
         upd = re.compile(r"update public\.rules_(\w+) set (.*) where rule_id = '([^']*)';$", re.M)
@@ -310,17 +340,9 @@ class RulesTablesTest(unittest.TestCase):
                 m = dele.match(text, line_m.start())
                 for rid in re.findall(r"'([^']*)'", m.group(2)):
                     del db[m.group(1)][rid]
-        for name, (header, rows) in self.tables.items():
-            if name in REPO_ONLY:
-                continue
-            got = db.get(name, {})
-            self.assertEqual(sorted(got), sorted(r['rule_id'] for r in rows), f'{name}: rule_ids differ after replay')
-            for r in rows:
-                for c in header:
-                    self.assertEqual(got[r['rule_id']].get(c, ''), r[c], f'{name} {r["rule_id"]} {c}')
 
     def test_delta_migration_safe(self):
-        sql = read(DELTA)
+        sql = read(MAX_ANSWERS)
         low = sql.lower()
         self.assertIn('not applied', low)
         self.assertNotRegex(low, r'\b(truncate|grant|drop table|drop column|alter table [^;]* rename)\b')
@@ -334,9 +356,27 @@ class RulesTablesTest(unittest.TestCase):
         for name in ('vendor_notes', 'notes_archive'):
             self.assertIn(f'alter table public.rules_{name} enable row level security;', sql)
 
+    def test_q18_notes_fix_only_updates_notes(self):
+        # 20261215000000_q18_notes_fix.sql: no schema change, no deletes, no inserts; exactly one
+        # UPDATE per listed rule_id in rules_item_skips, and it sets notes only.
+        mod = load_builder()
+        sql = read(DELTA)
+        self.assertIn('not applied', sql.lower())
+        head, data, tail = mod.split_delta(sql)
+        stmts = [line for line in data.split('\n') if line and not line.startswith('--')]
+        rx = re.compile(r"^update public\.rules_item_skips set notes = '(?:[^']|'')*' where rule_id = '(SK\d{4})';$")
+        ids = []
+        for line in stmts:
+            m = rx.match(line)
+            self.assertIsNotNone(m, f'unexpected statement: {line[:80]}')
+            ids.append(m.group(1))
+        self.assertEqual(ids, Q18_NOTES_IDS)
+        code = [line for line in (head + tail).split('\n') if line.strip() and not line.startswith('--')]
+        self.assertEqual(code, [], 'the hand-written part must hold comments only')
+
     def test_no_secrets_in_tables(self):
         rx = re.compile(r'(sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}|password\s*[:=]|api[_-]?key\s*[:=]|BEGIN [A-Z ]*PRIVATE KEY)', re.I)
-        for path in glob.glob(os.path.join(RULES_DIR, '*.csv')) + [SEED, MIGRATION]:
+        for path in glob.glob(os.path.join(RULES_DIR, '*.csv')) + [SEED, MIGRATION] + DELTAS:
             self.assertIsNone(rx.search(read(path)), f'possible secret in {path}')
 
 
