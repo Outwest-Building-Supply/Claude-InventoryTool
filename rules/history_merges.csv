@@ -1,56 +1,56 @@
-rule_id,yard,item,history_from_item,source_file,source_ref,said_by,source_date,status,conflict_id,notes
-HM0001,Grand Junction,58DG8,58EXPS8,original/buyers.json,history_from.Grand Junction.58DG8,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0002,Grand Junction,58DS8,58EXPTB8,original/buyers.json,history_from.Grand Junction.58DS8,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0003,Grand Junction,12DS8,12EXPTB8,original/buyers.json,history_from.Grand Junction.12DS8,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0004,Grand Junction,RXAFB316,JMSAFB316,original/buyers.json,history_from.Grand Junction.RXAFB316,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0005,Grand Junction,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Grand Junction.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0006,Grand Junction,200CR-15-12,21025HT,original/buyers.json,history_from.Grand Junction.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0007,Grand Junction,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Grand Junction.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0008,Grand Junction,200HS-15-12,21025HS,original/buyers.json,history_from.Grand Junction.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0009,Grand Junction,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Grand Junction.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0010,Grand Junction,600JR-33-12,61020JR,original/buyers.json,history_from.Grand Junction.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0011,Grand Junction,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Grand Junction.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0012,Grand Junction,600CT-33-12,61020CH,original/buyers.json,history_from.Grand Junction.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0013,Grand Junction,RXSAF424,JMSF424,original/buyers.json,history_from.Grand Junction.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0014,Glenwood Springs,RXAFB316,JMSAFB316,original/buyers.json,history_from.Glenwood Springs.RXAFB316,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0015,Glenwood Springs,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Glenwood Springs.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0016,Glenwood Springs,200CR-15-12,21025HT,original/buyers.json,history_from.Glenwood Springs.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0017,Glenwood Springs,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Glenwood Springs.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0018,Glenwood Springs,200HS-15-12,21025HS,original/buyers.json,history_from.Glenwood Springs.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0019,Glenwood Springs,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Glenwood Springs.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0020,Glenwood Springs,600JR-33-12,61020JR,original/buyers.json,history_from.Glenwood Springs.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0021,Glenwood Springs,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Glenwood Springs.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0022,Glenwood Springs,600CT-33-12,61020CH,original/buyers.json,history_from.Glenwood Springs.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0023,Glenwood Springs,RXSAF424,JMSF424,original/buyers.json,history_from.Glenwood Springs.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0024,Durango,RXAFB316,JMSAFB316,original/buyers.json,history_from.Durango.RXAFB316,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0025,Durango,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Durango.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0026,Durango,200CR-15-12,21025HT,original/buyers.json,history_from.Durango.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0027,Durango,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Durango.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0028,Durango,200HS-15-12,21025HS,original/buyers.json,history_from.Durango.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0029,Durango,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Durango.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0030,Durango,600JR-33-12,61020JR,original/buyers.json,history_from.Durango.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0031,Durango,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Durango.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0032,Durango,600CT-33-12,61020CH,original/buyers.json,history_from.Durango.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0033,Durango,RXSAF424,JMSF424,original/buyers.json,history_from.Durango.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0034,Montrose,RXAFB316,JMSAFB316,original/buyers.json,history_from.Montrose.RXAFB316,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0035,Montrose,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Montrose.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0036,Montrose,200CR-15-12,21025HT,original/buyers.json,history_from.Montrose.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0037,Montrose,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Montrose.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0038,Montrose,200HS-15-12,21025HS,original/buyers.json,history_from.Montrose.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0039,Montrose,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Montrose.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0040,Montrose,600JR-33-12,61020JR,original/buyers.json,history_from.Montrose.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0041,Montrose,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Montrose.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0042,Montrose,600CT-33-12,61020CH,original/buyers.json,history_from.Montrose.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0043,Montrose,RXSAF424,JMSF424,original/buyers.json,history_from.Montrose.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0044,Eagle,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Eagle.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0045,Eagle,200CR-15-12,21025HT,original/buyers.json,history_from.Eagle.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0046,Eagle,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Eagle.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0047,Eagle,200HS-15-12,21025HS,original/buyers.json,history_from.Eagle.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0048,Eagle,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Eagle.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0049,Eagle,600JR-33-12,61020JR,original/buyers.json,history_from.Eagle.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0050,Eagle,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Eagle.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0051,Eagle,600CT-33-12,61020CH,original/buyers.json,history_from.Eagle.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0052,Eagle,RXSAF424,JMSF424,original/buyers.json,history_from.Eagle.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.
-HM0053,Glenwood Springs,CDSC,RSIC1,original/RULES.md,§15 Glenwood bullet,Max,2026-12-01,active,,"""CDSC replaces RSIC1 (RSIC1 history counts as CDSC)"". Not in buyers.json history_from; minmax.Glenwood Springs.CDSC note agrees (Max 12/1)."
-HM0054,ALL,JMCB-HLW,YETI,original/RULES.md,§14 Spray foam bullet,unknown,2026-12-05,active,,"""carry Yeti + Yeti XL sales onto them"" (kit key JMCB-HLW). | no date in source line; RULES.md live date 2026-12-05 used"
-HM0055,ALL,JMCB-HLW,YETI-XL,original/RULES.md,§14 Spray foam bullet,unknown,2026-12-05,active,,"""carry Yeti + Yeti XL sales onto them"" (kit key JMCB-HLW). | no date in source line; RULES.md live date 2026-12-05 used"
+rule_id,yard,item,history_from_item,source_file,source_ref,said_by,source_date,status,conflict_id,notes,decision_ref,pending_on
+HM0001,Grand Junction,58DG8,58EXPS8,original/buyers.json,history_from.Grand Junction.58DG8,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0002,Grand Junction,58DS8,58EXPTB8,original/buyers.json,history_from.Grand Junction.58DS8,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0003,Grand Junction,12DS8,12EXPTB8,original/buyers.json,history_from.Grand Junction.12DS8,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0004,Grand Junction,RXAFB316,JMSAFB316,original/buyers.json,history_from.Grand Junction.RXAFB316,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0005,Grand Junction,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Grand Junction.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0006,Grand Junction,200CR-15-12,21025HT,original/buyers.json,history_from.Grand Junction.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0007,Grand Junction,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Grand Junction.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0008,Grand Junction,200HS-15-12,21025HS,original/buyers.json,history_from.Grand Junction.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0009,Grand Junction,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Grand Junction.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0010,Grand Junction,600JR-33-12,61020JR,original/buyers.json,history_from.Grand Junction.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0011,Grand Junction,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Grand Junction.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0012,Grand Junction,600CT-33-12,61020CH,original/buyers.json,history_from.Grand Junction.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0013,Grand Junction,RXSAF424,JMSF424,original/buyers.json,history_from.Grand Junction.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0014,Glenwood Springs,RXAFB316,JMSAFB316,original/buyers.json,history_from.Glenwood Springs.RXAFB316,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0015,Glenwood Springs,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Glenwood Springs.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0016,Glenwood Springs,200CR-15-12,21025HT,original/buyers.json,history_from.Glenwood Springs.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0017,Glenwood Springs,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Glenwood Springs.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0018,Glenwood Springs,200HS-15-12,21025HS,original/buyers.json,history_from.Glenwood Springs.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0019,Glenwood Springs,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Glenwood Springs.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0020,Glenwood Springs,600JR-33-12,61020JR,original/buyers.json,history_from.Glenwood Springs.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0021,Glenwood Springs,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Glenwood Springs.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0022,Glenwood Springs,600CT-33-12,61020CH,original/buyers.json,history_from.Glenwood Springs.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0023,Glenwood Springs,RXSAF424,JMSF424,original/buyers.json,history_from.Glenwood Springs.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0024,Durango,RXAFB316,JMSAFB316,original/buyers.json,history_from.Durango.RXAFB316,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0025,Durango,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Durango.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0026,Durango,200CR-15-12,21025HT,original/buyers.json,history_from.Durango.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0027,Durango,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Durango.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0028,Durango,200HS-15-12,21025HS,original/buyers.json,history_from.Durango.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0029,Durango,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Durango.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0030,Durango,600JR-33-12,61020JR,original/buyers.json,history_from.Durango.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0031,Durango,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Durango.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0032,Durango,600CT-33-12,61020CH,original/buyers.json,history_from.Durango.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0033,Durango,RXSAF424,JMSF424,original/buyers.json,history_from.Durango.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0034,Montrose,RXAFB316,JMSAFB316,original/buyers.json,history_from.Montrose.RXAFB316,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0035,Montrose,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Montrose.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0036,Montrose,200CR-15-12,21025HT,original/buyers.json,history_from.Montrose.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0037,Montrose,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Montrose.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0038,Montrose,200HS-15-12,21025HS,original/buyers.json,history_from.Montrose.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0039,Montrose,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Montrose.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0040,Montrose,600JR-33-12,61020JR,original/buyers.json,history_from.Montrose.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0041,Montrose,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Montrose.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0042,Montrose,600CT-33-12,61020CH,original/buyers.json,history_from.Montrose.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0043,Montrose,RXSAF424,JMSF424,original/buyers.json,history_from.Montrose.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0044,Eagle,200CR-15-12,200CR-15-10,original/buyers.json,history_from.Eagle.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0045,Eagle,200CR-15-12,21025HT,original/buyers.json,history_from.Eagle.200CR-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0046,Eagle,200HS-15-12,200HS-15-10,original/buyers.json,history_from.Eagle.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0047,Eagle,200HS-15-12,21025HS,original/buyers.json,history_from.Eagle.200HS-15-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0048,Eagle,600JR-33-12,600JR-33-10,original/buyers.json,history_from.Eagle.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0049,Eagle,600JR-33-12,61020JR,original/buyers.json,history_from.Eagle.600JR-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0050,Eagle,600CT-33-12,600CT-33-10,original/buyers.json,history_from.Eagle.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0051,Eagle,600CT-33-12,61020CH,original/buyers.json,history_from.Eagle.600CT-33-12,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0052,Eagle,RXSAF424,JMSF424,original/buyers.json,history_from.Eagle.RXSAF424,Max,2026-12-04,active,,Old code's monthly usage is added to the new code's usage for that yard.,,
+HM0053,Glenwood Springs,CDSC,RSIC1,original/RULES.md,§15 Glenwood bullet,Max,2026-12-01,active,,"""CDSC replaces RSIC1 (RSIC1 history counts as CDSC)"". Not in buyers.json history_from; minmax.Glenwood Springs.CDSC note agrees (Max 12/1).",,
+HM0054,ALL,JMCB-HLW,YETI,original/RULES.md,§14 Spray foam bullet,unknown,2026-12-05,active,,"""carry Yeti + Yeti XL sales onto them"" (kit key JMCB-HLW). | no date in source line; RULES.md live date 2026-12-05 used",,
+HM0055,ALL,JMCB-HLW,YETI-XL,original/RULES.md,§14 Spray foam bullet,unknown,2026-12-05,active,,"""carry Yeti + Yeti XL sales onto them"" (kit key JMCB-HLW). | no date in source line; RULES.md live date 2026-12-05 used",,

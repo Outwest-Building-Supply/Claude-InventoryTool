@@ -17,12 +17,21 @@ RULES_DIR = os.path.join(ROOT, 'rules')
 QUESTIONS = os.path.join(ROOT, 'docs', 'questions-for-max.md')
 MIGRATION = os.path.join(ROOT, 'supabase', 'migrations', '20261211000000_rules_tables.sql')
 SEED = os.path.join(ROOT, 'supabase', 'migrations', '20261211000001_rules_seed.sql')
+DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261214000000_max_answers.sql')
+RULES_MIGRATIONS = [MIGRATION, DELTA]   # schema, in apply order
 RULES_MD = os.path.join(ROOT, 'original', 'RULES.md')
 BUYERS = os.path.join(ROOT, 'original', 'buyers.json')
 
-COMMON = ['source_file', 'source_ref', 'said_by', 'source_date', 'status', 'conflict_id', 'notes']
+COMMON = ['source_file', 'source_ref', 'said_by', 'source_date', 'status', 'conflict_id', 'notes',
+          'decision_ref', 'pending_on']
 REQUIRED_NONBLANK = ['source_file', 'source_ref', 'said_by', 'source_date', 'status']
-STATUSES = {'active', 'open_question'}
+# active: used. open_question: waits on Max, never used. pending: answered, but a value or an
+# outside load is still missing, never used. retired: kept for history, never used.
+STATUSES = {'active', 'open_question', 'pending', 'retired'}
+WITH_Q = {'open_question', 'pending'}
+LATEST_DATE = dt.date(2026, 12, 14)   # Max's answers
+DECISION_RX = r'^Max 2026-12-14 Q\d+$'
+ANSWER_SOURCE = 'docs/questions-for-max.md'   # rows created from an answer cite the question
 NEVER_OUT = {'2310', 'DGLW26', 'DGLW424', 'DX24', 'DX422', 'DX216', 'M7'}
 REQUIRED_TABLES = {'vendor_minimums', 'pack_sizes', 'never_out', 'hub_items', 'email_routing', 'rule_inventory'}
 REPO_ONLY = {'rule_inventory'}
@@ -49,21 +58,35 @@ def question_ids():
 
 
 def migration_columns():
-    """table name (without rules_ prefix) -> (ordered columns, set of NOT NULL columns)."""
-    sql = read(MIGRATION)
+    """table name (without rules_ prefix) -> (ordered columns, set of NOT NULL columns),
+    after every rules migration in order (create table, then alter table ... add column)."""
     out = {}
-    for m in re.finditer(r'create table public\.rules_(\w+) \((.*?)\n\);', sql, re.S):
-        cols, notnull = [], set()
-        for line in m.group(2).split('\n'):
-            line = line.strip().rstrip(',')
-            if not line or line.startswith('constraint'):
-                continue
-            name = line.split()[0]
-            cols.append(name)
-            if 'not null' in line or 'primary key' in line:
-                notnull.add(name)
-        out[m.group(1)] = (cols, notnull)
+    for path in RULES_MIGRATIONS:
+        sql = read(path)
+        for m in re.finditer(r'create table public\.rules_(\w+) \((.*?)\n\);', sql, re.S):
+            cols, notnull = [], set()
+            for line in m.group(2).split('\n'):
+                line = line.strip().rstrip(',')
+                if not line or line.startswith('constraint'):
+                    continue
+                name = line.split()[0]
+                cols.append(name)
+                if 'not null' in line or 'primary key' in line:
+                    notnull.add(name)
+            out[m.group(1)] = (cols, notnull)
+        for m in re.finditer(r'^alter table public\.rules_(\w+) add column (\w+) ([^;]*);', sql, re.M):
+            cols, notnull = out[m.group(1)]
+            cols.append(m.group(2))
+            if 'not null' in m.group(3):
+                notnull.add(m.group(2))
     return out
+
+
+def load_builder():
+    spec = importlib.util.spec_from_file_location('build_rules_seed', os.path.join(ROOT, 'scripts', 'build_rules_seed.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def parse_rules_refs():
@@ -126,23 +149,34 @@ class RulesTablesTest(unittest.TestCase):
         for name, (_, rows) in self.tables.items():
             for r in rows:
                 d = dt.date.fromisoformat(r['source_date'])
-                self.assertLessEqual(d, dt.date(2026, 12, 11), f'{name} {r["rule_id"]}: date in the future')
+                self.assertLessEqual(d, LATEST_DATE, f'{name} {r["rule_id"]}: date in the future')
                 self.assertRegex(r['source_date'], r'^\d{4}-\d{2}-\d{2}$')
 
     def test_status_values_and_conflict_ids(self):
         for name, (_, rows) in self.tables.items():
             for r in rows:
                 self.assertIn(r['status'], STATUSES, f'{name} {r["rule_id"]}')
-                if r['status'] == 'open_question':
-                    self.assertRegex(r['conflict_id'], r'^Q\d+$', f'{name} {r["rule_id"]}: open_question needs a Q id')
+                if r['status'] in WITH_Q:
+                    self.assertRegex(r['conflict_id'], r'^Q\d+$', f'{name} {r["rule_id"]}: {r["status"]} needs a Q id')
                 else:
-                    self.assertEqual(r['conflict_id'], '', f'{name} {r["rule_id"]}: active row has a conflict_id')
+                    self.assertEqual(r['conflict_id'], '', f'{name} {r["rule_id"]}: {r["status"]} row has a conflict_id')
+                if r['status'] == 'retired':
+                    self.assertTrue(r['decision_ref'], f'{name} {r["rule_id"]}: retired row needs a decision_ref')
+                if r['status'] == 'pending':
+                    self.assertTrue(r['pending_on'], f'{name} {r["rule_id"]}: pending row needs pending_on')
+                if r['decision_ref']:
+                    self.assertRegex(r['decision_ref'], DECISION_RX, f'{name} {r["rule_id"]}')
 
     def test_source_files_exist(self):
         for name, (_, rows) in self.tables.items():
             for r in rows:
                 self.assertTrue(os.path.exists(os.path.join(ROOT, r['source_file'])), f'{name} {r["rule_id"]}: {r["source_file"]}')
-                self.assertTrue(r['source_file'].startswith('original/'), f'{name} {r["rule_id"]}: source must be in original/')
+                if r['source_file'] == ANSWER_SOURCE:
+                    # A row created from Max's answer cites the question it answers.
+                    self.assertRegex(r['source_ref'], r'^Q\d+$', f'{name} {r["rule_id"]}')
+                    self.assertEqual(r['decision_ref'], f'Max 2026-12-14 {r["source_ref"]}', f'{name} {r["rule_id"]}')
+                else:
+                    self.assertTrue(r['source_file'].startswith('original/'), f'{name} {r["rule_id"]}: source must be in original/')
 
     def test_conflict_ids_match_questions_file(self):
         qs = question_ids()
@@ -154,6 +188,10 @@ class RulesTablesTest(unittest.TestCase):
                 if r['conflict_id']:
                     self.assertIn(r['conflict_id'], qs, f'{name} {r["rule_id"]}: {r["conflict_id"]} not in questions file')
                     used.add(r['conflict_id'])
+                if r['decision_ref']:
+                    q = r['decision_ref'].rsplit(' ', 1)[1]
+                    self.assertIn(q, qs, f'{name} {r["rule_id"]}: {q} not in questions file')
+                    used.add(q)
         self.assertEqual(set(qs) - used, set(), 'questions not referenced by any row')
 
     def test_email_draft_present(self):
@@ -210,8 +248,9 @@ class RulesTablesTest(unittest.TestCase):
     def test_migration_has_rls_and_status_check(self):
         sql = read(MIGRATION)
         for name in set(self.tables) - REPO_ONLY:
-            self.assertIn(f'alter table public.rules_{name} enable row level security;', sql)
-            self.assertIn(f"constraint rules_{name}_status_chk check (status in ('active', 'open_question'))", sql)
+            if f'create table public.rules_{name} ' in sql:
+                self.assertIn(f'alter table public.rules_{name} enable row level security;', sql)
+                self.assertIn(f"constraint rules_{name}_status_chk check (status in ('active', 'open_question'))", sql)
         self.assertNotRegex(sql.lower(), r'\b(drop|truncate|delete|grant)\b')
 
     def test_numeric_columns_are_numeric(self):
@@ -224,11 +263,76 @@ class RulesTablesTest(unittest.TestCase):
                     if r[c] != '':
                         float(r[c])
 
-    def test_seed_up_to_date(self):
-        spec = importlib.util.spec_from_file_location('build_rules_seed', os.path.join(ROOT, 'scripts', 'build_rules_seed.py'))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        self.assertEqual(read(SEED), mod.build_seed(), 'seed file is stale: run python3 scripts/build_rules_seed.py')
+    def test_applied_seed_frozen(self):
+        # 20261211000001_rules_seed.sql was applied to production on 2026-12-11: never edit it.
+        mod = load_builder()
+        text = read(SEED)
+        self.assertEqual(mod.seed_sha256(text), mod.SEED_SHA256, 'the applied seed migration changed')
+        self.assertEqual(mod.format_seed(mod.parse_seed(text)), text, 'seed parser does not round-trip')
+
+    def test_delta_migration_up_to_date(self):
+        mod = load_builder()
+        self.assertEqual(read(DELTA), mod.build_delta_file(),
+                         'delta migration is stale: run python3 scripts/build_rules_seed.py')
+
+    def test_delta_replayed_on_seed_equals_csvs(self):
+        """Independent of the generator: replay the SQL in the delta file on the
+        applied seed and compare with the CSVs, row by row and column by column."""
+        mod = load_builder()
+        base = mod.parse_seed(read(SEED))
+        db = {n: {r[0]: dict(zip(h, r)) for r in rows} for n, (h, rows) in base.items()}
+        _, data, _ = mod.split_delta(read(DELTA))
+        text = data
+        pos = 0
+        ins = re.compile(r'insert into public\.rules_(\w+) \(([^)]*)\) values\n')
+        upd = re.compile(r"update public\.rules_(\w+) set (.*) where rule_id = '([^']*)';$", re.M)
+        dele = re.compile(r'delete from public\.rules_(\w+) where rule_id in \((.*)\);$', re.M)
+        for line_m in re.finditer(r'^(insert|update|delete) .*$', text, re.M):
+            if line_m.start() < pos:
+                continue
+            kind = line_m.group(1)
+            if kind == 'insert':
+                m = ins.match(text, line_m.start())
+                cols = [c.strip() for c in m.group(2).split(',')]
+                rows, pos = mod._parse_tuples(text, m.end())
+                for r in rows:
+                    self.assertNotIn(r[0], db.setdefault(m.group(1), {}), f'insert of existing {r[0]}')
+                    db[m.group(1)][r[0]] = dict(zip(cols, r))
+            elif kind == 'update':
+                m = upd.match(text, line_m.start())
+                self.assertIsNotNone(m, line_m.group(0)[:80])
+                row = db[m.group(1)][m.group(3)]
+                sets = m.group(2)
+                for cm in re.finditer(r"(\w+) = (NULL|'(?:[^']|'')*')(?:, |$)", sets):
+                    v = cm.group(2)
+                    row[cm.group(1)] = '' if v == 'NULL' else v[1:-1].replace("''", "'")
+            else:
+                m = dele.match(text, line_m.start())
+                for rid in re.findall(r"'([^']*)'", m.group(2)):
+                    del db[m.group(1)][rid]
+        for name, (header, rows) in self.tables.items():
+            if name in REPO_ONLY:
+                continue
+            got = db.get(name, {})
+            self.assertEqual(sorted(got), sorted(r['rule_id'] for r in rows), f'{name}: rule_ids differ after replay')
+            for r in rows:
+                for c in header:
+                    self.assertEqual(got[r['rule_id']].get(c, ''), r[c], f'{name} {r["rule_id"]} {c}')
+
+    def test_delta_migration_safe(self):
+        sql = read(DELTA)
+        low = sql.lower()
+        self.assertIn('not applied', low)
+        self.assertNotRegex(low, r'\b(truncate|grant|drop table|drop column|alter table [^;]* rename)\b')
+        for m in re.finditer(r'^\s*drop\b.*$', low, re.M):
+            self.fail(f'unexpected drop: {m.group(0)}')
+        for m in re.finditer(r'\bdrop\b[^;]*;', low):
+            self.assertRegex(m.group(0), r'^drop constraint rules_\w+_(status|conflict)_chk;$')
+        # The only deletes are rows moved to rules_vendor_notes (Q3 STI, Q21 Wind-Lock).
+        deletes = re.findall(r'^delete from public\.rules_(\w+) where rule_id in \((.*)\);$', sql, re.M)
+        self.assertEqual(sorted(deletes), [('item_skips', "'SK0444'"), ('vendor_minimums', "'VM0012', 'VM0013'")])
+        for name in ('vendor_notes', 'notes_archive'):
+            self.assertIn(f'alter table public.rules_{name} enable row level security;', sql)
 
     def test_no_secrets_in_tables(self):
         rx = re.compile(r'(sk-[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}|password\s*[:=]|api[_-]?key\s*[:=]|BEGIN [A-Z ]*PRIVATE KEY)', re.I)

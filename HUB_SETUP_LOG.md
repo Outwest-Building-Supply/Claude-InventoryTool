@@ -181,3 +181,15 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Who:** Operator builds; Graham approves the migration; Hugh confirms filters for 846, 847, 866.
 - **Why:** The planner reads only a night where every pull was complete, so stale or cut-off data can never reach it.
 - **Status:** 12/11: Session 3 approved (PR #6 merged, failure email confirmed). Migration written and validated locally, not applied. 893 and 837 pull; 846, 847, 866 return null.
+
+### 20. Encode the client owner's answers to the rule questions (2026-12-14 example)
+- **What:**
+  1. Work on a branch (`rules-max-answers-1214`). Read the project docs, the decision record and the owner's reply in full. The reply stays outside the repo: never copy or quote it; encode each answer as rule rows with provenance (`decision_ref = "<owner> <date> Qn"`).
+  2. For each question: the chosen row becomes `active`; losing or replaced rows become `retired` (kept, never used); new values get new rows citing `docs/questions-for-max.md` and the Q number. Where an answer still waits on a value, a file or an ERP load, mark the row `pending` (not used) or keep it `active` with `pending_on` (used, flagged). Never fill a gap the owner did not fill.
+  3. Never edit an applied migration. Pin the applied seed by sha256, read it back as the baseline, and write ONE new additive migration: hand-written schema changes (new statuses, columns, tables, constraints) plus generated DELETE / UPDATE / INSERT statements (the difference between the seed and the CSVs). Archive, never delete, old notes.
+  4. List every pending item by Q number and item code (no names) in `docs/pending-answers.md`; a test checks the list against `pending_on` in the tables.
+  5. Add tests for the new rule data and a test that replays the migration on the seed and compares with the CSVs; update the error tests whose expected values the answers change. All required tests must still pass.
+- **Where:** Operator machine, in `<LOCAL_PATH>`. No git, network or database commands during the encoding.
+- **Who:** Claude Code encodes; the operator reviews the pull request and approves the migration.
+- **Why:** The owner's decisions become data the planner enforces, each traceable to the question it answers, and nothing waiting on a value is quietly guessed.
+- **Status:** 12/14: done as files. Migration `20261214000000_max_answers.sql` written, NOT applied. Required tests 89 to 113, all passing. 10 pending groups in `docs/pending-answers.md`.

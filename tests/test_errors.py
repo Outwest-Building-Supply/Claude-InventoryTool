@@ -229,6 +229,8 @@ class TestPastErrors(unittest.TestCase):
         """Error 9: old notes shown as current.
         Session 7 check: check_note_currency (RULES.md 3.14 no unverified
         facts; questions-for-max Q22: buyers.json notes are not rules).
+        Max 2026-12-14 Q22: the notes are retired to rules/notes_archive.csv
+        (never deleted), so none is a current rule.
         Real note: buyers.json notes 'Grand Junction|EZCS4-12-12' (check 11/5):
         'transfer from Montrose instead of a new order?' contradicts the 12/7
         rule that GJ is 0/0 on all CertainTeed (hub_items HB0048, RULES.md 14).
@@ -273,40 +275,35 @@ class TestPastErrors(unittest.TestCase):
         self.assertTrue(all(o == outputs[0] for o in outputs))
         self.assertFalse(result.blocked)
 
-    @needs_decision('Q13 (GJ 2310 min/max: 60/95 or 80/160) and Q19 (GJ hub '
-                    'defaults waiting on Billy and Kaleo) in docs/questions-for-max.md')
     def test_error_11_gj_hub_minmax_finished(self):
         """Error 11: agreed GJ hub min/max work left unfinished.
         Session 7 check: check_gj_hub_minmax (buyers.json gj_hub_defaults,
         Max 12/7; RULES.md 17 12/8 decision 6).
         Real numbers: GJ 3260 agreed default 20/39 (minmax_overrides MM0641,
-        active). GJ 2310 is open (Q13: MM0640 60/95 vs MM0678 80/160); the
-        12/7 sheet showed the planner's unapproved 42/61 (RULES.md 17 12/7
-        night). GJ W1 7400/14800 waits on Billy (MM0662, Q19); GJ was
-        5071/7802 (same row).
-        The test passes no answer to Q13 or Q19: those items must be flagged.
+        active). GJ 2310 is 80/160 (Max 2026-12-14 Q13: MM0678 active; the
+        60/95 row MM0640 is retired); the 12/7 sheet showed the planner's
+        unapproved 42/61 (RULES.md 17 12/7 night). GJ W1 is 7400/14800 (Max
+        2026-12-14 Q19: use the GJ hub defaults now, MM0662 active); the
+        sheet still showed GJ's old 5071/7802 (same row).
+        A retired row is never applied: 60/95 must not appear for 2310.
         """
         self.assertEqual(one_row(self, 'minmax_overrides', 'MM0641')['status'], 'active')
-        for rule_id, q in (('MM0640', 'Q13'), ('MM0678', 'Q13'), ('MM0662', 'Q19')):
+        for rule_id, status, q in (('MM0640', 'retired', 'Q13'), ('MM0678', 'active', 'Q13'),
+                                   ('MM0662', 'active', 'Q19')):
             row = one_row(self, 'minmax_overrides', rule_id)
-            self.assertEqual((row['status'], row['conflict_id']), ('open_question', q))
+            self.assertEqual((row['status'], row['decision_ref']), (status, f'Max 2026-12-14 {q}'))
         sheet_minmax = {
             ('Grand Junction', '2310'): (42, 61),
             ('Grand Junction', 'W1'): (5071, 7802),
             # 3260 missing: the agreed 12/7 default never made it onto the sheet.
         }
         result = checks.check_gj_hub_minmax(sheet_minmax, rows('minmax_overrides'))
-        self.assertTrue(result.for_item('3260', yard='Grand Junction', severity=BLOCK))
-        q13 = result.for_item('2310', yard='Grand Junction', severity=FLAG)
-        self.assertTrue(q13)
-        self.assertEqual(q13[0].detail.get('conflict_id'), 'Q13')
-        w1 = result.for_item('W1', yard='Grand Junction', severity=FLAG)
-        self.assertTrue(w1)
-        self.assertEqual(w1[0].detail.get('conflict_id'), 'Q19')
-        # Never pick an answer: no open-question numbers are applied.
-        applied = result.values.get('applied', {})
-        self.assertNotIn(('Grand Junction', '2310'), applied)
-        self.assertNotIn(('Grand Junction', 'W1'), applied)
+        for item in ('3260', '2310', 'W1'):
+            self.assertTrue(result.for_item(item, yard='Grand Junction', severity=BLOCK), item)
+        applied = result.values['applied']
+        self.assertEqual(applied[('Grand Junction', '3260')], (20, 39))
+        self.assertEqual(applied[('Grand Junction', '2310')], (80, 160))
+        self.assertEqual(applied[('Grand Junction', 'W1')], (7400, 14800))
 
     def test_error_12_load_checked_line_by_line(self):
         """Error 12: Hugh's load never checked line by line.
