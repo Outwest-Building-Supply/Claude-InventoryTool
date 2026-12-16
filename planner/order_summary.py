@@ -9,6 +9,7 @@ CLI summary cannot drift. Pure: no clock, network or file access.
 The page never picks a rule: where rules conflict it says so and leaves it for Max.
 """
 import datetime
+import re
 from html import escape
 
 from . import order_sheets as O
@@ -70,11 +71,25 @@ REASONS = [
      'No item details, so no buyer could be chosen.'),
 ]
 
+# Reasons whose plain words keep a fact from the raw text (a rule id): (pattern, template).
+# The pattern must match the whole reason, so a reason with more parts is never cut short.
+REASON_PATTERNS = [
+    (re.compile(r'no suggested quantity \(needs_decision\): (\S+) \([^,()]+, no skip_duration\) '
+                r'and an active non-zero min/max override both cover [^;]+ at [^;]+'),
+     'Skip rule {0} has no skip duration, and an active min/max override that is not zero '
+     'also covers this item at this yard. No quantity was suggested; someone has to decide '
+     'which rule applies.'),
+]
+
 
 def plain_reason(reason):
     for test, text in REASONS:
         if test(reason):
             return text
+    for pattern, text in REASON_PATTERNS:
+        m = pattern.fullmatch(reason)
+        if m:
+            return text.format(*m.groups())
     return reason
 
 

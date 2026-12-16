@@ -119,7 +119,28 @@ class TestNumbers(unittest.TestCase):
             self.assertTrue(row[2].strip())
 
     def test_unmapped_reason_shown_raw(self):
-        self.assertIn('SK0238 (skip, no skip_duration)', page())
+        raw = 'made-up reason with no plain wording yet'
+        self.assertEqual(OS.plain_reason(raw), raw)
+        # A skip-vs-override stop joined with another part is not cut short.
+        joined = ('no suggested quantity (needs_decision): SK0001 (skip, no skip_duration) and an '
+                  'active non-zero min/max override both cover X at Y; other open item')
+        self.assertEqual(OS.plain_reason(joined), joined)
+
+    def test_dvtf_skip_vs_override_reason_is_plain(self):
+        rows = [r for r in table_rows(page(), 'Check before ordering') if r[0].startswith('DVTF')]
+        self.assertEqual(len(rows), 1)
+        why = rows[0][2]
+        self.assertIn('No item details, so no buyer could be chosen.', why)
+        self.assertIn('Skip rule SK0238 has no skip duration', why)
+        self.assertIn('active min/max override that is not zero', why)
+        self.assertIn('someone has to decide which rule applies', why)
+        for raw in ('needs_decision', 'needs_data', 'skip_duration', 'no suggested quantity ('):
+            self.assertNotIn(raw, why)
+
+    def test_no_internal_labels_in_check_reasons(self):
+        for row in table_rows(page(), 'Check before ordering'):
+            for raw in ('needs_decision', 'needs_data', 'skip_duration', 'no suggested quantity ('):
+                self.assertNotIn(raw, row[2], row)
 
 
 class TestHubBlock(unittest.TestCase):
