@@ -1,0 +1,30 @@
+name: po-overmax-analysis
+
+# TEMPORARY read-only analysis for PR #19: what the 10% over-max PO band costs.
+# Aggregates only; no row data; no artifacts. Not for merge.
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/analyze_po_overmax.py'
+      - '.github/workflows/po-overmax-analysis.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Analyze (read-only, aggregates only)
+        env:
+          BISTRACK_API_BASE_URL: ${{ secrets.BISTRACK_API_BASE_URL }}
+          BISTRACK_API_USERNAME: ${{ secrets.BISTRACK_API_USERNAME }}
+          BISTRACK_API_PASSWORD: ${{ secrets.BISTRACK_API_PASSWORD }}
+          BISTRACK_CLIENT_SECRET: ${{ secrets.BISTRACK_CLIENT_SECRET }}
+        run: python3 scripts/analyze_po_overmax.py
