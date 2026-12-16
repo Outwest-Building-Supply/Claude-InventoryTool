@@ -42,6 +42,19 @@ These have no `pending_on` in the CSVs, so the tests above do not track them. Th
 | GJ history merges: 58EXPTB8 into 58DS8, 12EXPTB8 into 12DS8 | HM0002, HM0003 | active, unchanged, `pending_on` empty | Set 2026-12-04: the old code's monthly usage is added to the new code's. On 2026-12-15 the GJ skips on the old codes came off (SK0254, SK0255 retired) because GJ now keeps a Durango reserve of those old codes. Whether their past sales should still roll into the new codes (they could count the same sales twice) is not decided. | Before the sheet builder reads sales history. Leave the merges as they are; do not change a merge without the confirmation of whoever set it. |
 | CT grid item label on the Durango hub row | HB0051 | active, label unchanged | The item label still reads "CertainTeed grid (DWS4/DWS6/DWS12-13-20, BET154, 1140CRF1)". DWS6-13-20 and 1140CRF1 are not set up at Durango (2026-12-15, as BisTrack); the notes on HB0051 say so. Read the label as a description, not a stock list. Durango's list is DWS4-13-20 and DWS12-13-20 (flagged until 2027-02-08) and BET154 at 0/0. | Fix the label in the next rules delta that changes `hub_items.csv` for another reason. Not worth a migration alone. |
 
+## Sheet builder (2026-12-15)
+
+Open items found while wiring the checks into one draft (`planner/sheet.py`; details in `STATUS.md`, "Sheet builder"). No rules row changed. Until each is settled the builder flags the affected lines and never guesses.
+
+| Item | What is open |
+|---|---|
+| SmartView columns | Closed 2026-12-15: mapped from the live read-only probe headers. 894 `On Hand`, `Allocated`, `Qty Sold 12M` (12-month sales; 845 is not in the nightly load); 846 `Stock Qty Outstanding`, 847 `Qty Outstanding` (yard from `Branch ID`); 866 receipt number, date, PO and `Qty Received (Stock UOM)`. |
+| Missing data: flag or block | A check that cannot run because its data is missing flags its lines today. Decide whether it should block the draft. |
+| Vendor to minimum rule | A vendor can have several `vendor_minimums` rows (by category and yard); which row a line belongs to is not in the data. Lines carry the rule id; lines without one are flagged. |
+| Skip check | RULES.md 3.8 "not skipped or legacy" is not one of the 14 checks. Active `item_skips` rows covering a line are flagged only. |
+| Transfer min/max source | The transfer check uses BisTrack's min/max (SV 893); an active `minmax_overrides` row that differs is flagged. Which should win is not decided. |
+| History merges | Not applied by the builder. HM0002 and HM0003 stay undecided (table above). |
+
 ## Not pending (for the record)
 
 - Q2: CT grid pallet counts for QSLC12-14-20, DWS4-13-20, DWS6-13-20, DWS12-13-20, WA14-14 and WA14-9 are in PK0239 to PK0244; PK0189 is the active full-pallet rule (2026-12-15).

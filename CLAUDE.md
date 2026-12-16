@@ -29,7 +29,7 @@ Exists today:
 - `docs/questions-for-max.md` (Session 5): the 22 questions for Max and the email draft. All answered 2026-12-14 (an "Answered" line under each).
 - `docs/pending-answers.md` (2026-12-14): every item still waiting on a value, file or load after Max's answers, by Q number and item code (no names). Keep it in step with `pending_on` in the tables; `tests/test_max_answers.py` checks it.
 - `docs/test-status.md` (Session 6): generated pass/fail table for the error tests, plus the named decisions they wait on.
-- `planner/` (Session 6 API, built in Session 7): `checks.py` holds the 14 pre-draft checks the error tests call (all built, 2026-12-14); `rules.py` loads the rules tables; `plan.py` is the stock position math for one item (pure function). No sheet builder yet: nothing runs every check on one draft.
+- `planner/` (Session 6 API, built in Session 7): `checks.py` holds the 14 pre-draft checks the error tests call (all built, 2026-12-14); `rules.py` loads the rules tables; `plan.py` is the stock position math for one item (pure function); `sheet.py` (2026-12-15) is the sheet builder: one `DraftLine` shape, a check-per-sheet-type table (`CHECKS`), loaders for already-fetched Supabase `latest_good_night` rows or saved fixtures, and `build_sheet()` (any BLOCK means no draft; FLAGs go in each line's review column; missing data is flagged, never guessed). Tests: `tests/test_sheet_builder.py` with made-up fixtures in `tests/fixtures/sheet_builder/`.
 - `scripts/`: `build_rules_seed.py` (keeps the rules migrations in step with the CSVs: the applied seed and the three applied deltas (max_answers, q18_notes_fix, 20261215000001_rules_delta.sql) are frozen and pinned by sha256; a CSV change is written only to the new delta `20261215000002_rules_delta.sql`)
 - `supabase/`: project note and `supabase/migrations/` (written as files; applied only with Graham's approval). `20261214000000_max_answers.sql` (Max's answers), `20261215000000_q18_notes_fix.sql` and `20261215000001_rules_delta.sql` were applied to production on 2026-12-15 with Graham's yes (their headers still say "NOT applied": applied files are never edited).
 - `tests/`: stdlib unittest tests (Session 5 table integrity; Session 6 one test per past error).
@@ -41,7 +41,7 @@ Exists today:
 
 Planned:
 
-- The sheet builder: one draft that runs every check in `planner/checks.py` (decisions needed first; see `STATUS.md`).
+- The sheet builder's open items (suggested quantities, skip check): see `STATUS.md` "Sheet builder". SmartView columns for 893/894/846/847/837/866 are mapped in `SV_COLUMNS` from the live read-only probe headers (2026-12-15); 846/847 read the yard from `Branch ID` via `yards.branch_id`.
 
 ## Running tests
 
