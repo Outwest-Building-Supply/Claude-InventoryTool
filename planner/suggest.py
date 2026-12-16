@@ -47,11 +47,23 @@ Recorded rules it follows (sources in brackets):
 - Never-out items: network supply (planner/plan.py plan_item) is shown and
   the run-out test is flagged as not built. [never_out.csv]
 
+- Hub POs cover their yards (RULES.md 7.9), when the caller passes
+  request['spoke_needs'] (planner/order_sheets.py does, for a PO at a yard
+  that other yards get the item from by transfer or ride on). Each spoke's
+  need is that spoke's own suggestion under these same rules (a transfer:
+  the whole-pack need before the hub's spare caps it; a line that rides the
+  hub order: its PO quantity). The transfers T come out of the hub's
+  position; if that leaves the hub at or below its min, the hub orders up to
+  max from there: (max - position) + T, noted with the yards. Ceiling tile
+  (ACT) hub POs use the same sum (7.9, second sentence). A spoke with no
+  number adds nothing and is flagged; it is never guessed.
+
 Not built here (flagged or listed in STATUS.md): weeks-of-cover caps (16
 weeks at winter pace, 90 days; RULES.md 3.8, 8.3), "no other yard over max"
-for POs, hub orders that include the spokes' shortfalls (RULES.md 7.9, 7.10),
-truck building (JM, GMC, Westpac), skip rows matched by supplier, line group,
-brand or product group.
+for POs, the network check before a hub PO (RULES.md 7.10: 13-week sales are
+not in the data and "weeks of cover" is not defined), truck building (JM,
+GMC, Westpac), skip rows matched by supplier, line group, brand or product
+group.
 """
 import json
 import math
@@ -91,6 +103,15 @@ _CEIL_ORDER_BY = C._SIMPLE_ORDER_BY + ('bunk',)
 _NOT_BUILT_ORDER_BY = ('jm_truck', 'full_truck_28_pallets', 'truck')
 _ORDER_LEVEL_MINIMUMS = C._TOTAL_MIN_TYPES + ('lowest_ordered',)
 PO_OVER_MAX_TOLERANCE = 1.1   # original/check.py:44 (n + q > max * 1.1 fails)
+CEILING_TILE = 'act'          # hub_items HB0001 category (RULES.md 7.9 second sentence)
+NETWORK_CHECK_NOT_BUILT = (
+    'RULES.md 7.10 network check not applied: 13-week sales are not in the loaded data (only '
+    "SV 894 12-month sales) and 'weeks of cover' is not defined (stock only or with open POs "
+    'and transfers, at which pace), so 8+ weeks of network cover, moving spare stock instead '
+    'of buying and pulling from over-max spokes first are not checked; hub order emails from '
+    'every item in the category at all five yards are not built')
+NO_PLANNER_MINMAX = ("no approved min/max (active minmax_overrides row); the planner's own "
+                     "min/max is not rebuilt and BisTrack's is not used instead")
 
 
 @dataclass
@@ -326,7 +347,10 @@ def suggest(request, data, rules):
 
     request: {'item', 'yard' (where stock lands), 'kind': 'po' | 'transfer',
       'from_yard' (transfers), 'run_date' (ISO), optional 'sheet_type',
-      'vendor_rule' (vendor_minimums.rule_id), 'description', 'category'}.
+      'vendor_rule' (vendor_minimums.rule_id), 'description', 'category',
+      optional 'spoke_needs' (hub POs: [{'yard', 'qty' (None: no number),
+      'status', 'why', 'no_minmax'}], one per spoke; see spoke_need()) and
+      'spoke_note' (why the spokes are not added, e.g. a rule conflict)}.
     data: datasets in planner/sheet.py DATASETS shapes; a dataset that is
       missing is absent or None (an empty customer_po_lines list means none).
     rules: {table: rows}, e.g. planner.sheet.load_rules()."""
@@ -369,6 +393,11 @@ def suggest(request, data, rules):
     mm = _minmax(rules, setup, item, yard, kind, out, yard)
     if mm:
         f['min'], f['max'], f['minmax_rule'] = mm
+    spokes = request.get('spoke_needs') if kind == PO else None
+    if spokes is not None and not mm:
+        why = (f'{yard} has {NO_PLANNER_MINMAX}' if 'minmax_source_no_override' in s.decisions
+               or 'missing_data' in s.decisions else f'{yard} has no usable min/max here')
+        out.flag(f"hub order: the spokes' shortfalls are not added: {why} (RULES.md 7.9)")
 
     # 3. Position at the receiving yard.
     stock = data.get('stock')
@@ -454,18 +483,41 @@ def suggest(request, data, rules):
 
     # 6. Need: at or below min, order up to max.
     mn, mx, pos_ = f['min'], f['max'], f['position']
+    base, added = pos_, {}
+    if spokes is not None:
+        added = _spoke_shortfalls(spokes, yard, out)
     if mx == 0:
         if pos_ < 0:
             out.flag(f'{yard} has {pos_} (more allocated than on hand) on a 0/0 item; order on '
                      f'demand is a person\'s call')
+        if added:
+            out.flag(f'spokes short {added} but {yard} is 0/0 (order on demand): not added; a '
+                     f"person's call")
         out.use(f['minmax_rule'], 'min/max 0/0: order on demand, nothing suggested (RULES.md 10.6)')
         return out.finish(0, 'zero')
-    if pos_ > mn:
+    if added:
+        t = sum(added.values())
+        base = pos_ - t
+        f['spoke_shortfalls'], f['spoke_total'], f['position_after_transfers'] = added, t, base
+        yards_txt = ', '.join(f'{y} {q:g}' for y, q in sorted(added.items()))
+        if base > mn:
+            out.use('', f'transfers of {t:g} to spokes ({yards_txt}) leave {yard} at {base:g}, above '
+                        f'min {mn}: the hub covers them from stock, no order (RULES.md 7.9)')
+            return out.finish(0, 'zero')
+        act = CEILING_TILE in {c.strip().lower() for c in category.split(';')}
+        out.use('', f'transfers of {t:g} to spokes ({yards_txt}) take {yard} from {pos_:g} to '
+                    f'{base:g}, at or below min {mn}: order the transfers plus enough to get back to '
+                    f'max {mx}, {mx - base:g} (RULES.md 7.9'
+                    + ('; ceiling tile hub POs include the yards\' shortfalls' if act else '') + ')')
+        out.flag(f'hub order includes {t:g} for the spokes ({yards_txt}); the rest brings {yard} '
+                 f'back to max (RULES.md 7.9)')
+    if base > mn:
         out.use('', f'position {pos_} is above min {mn}: no need (RULES.md 3.8)')
         return out.finish(0, 'zero')
-    raw = mx - pos_
+    raw = mx - base
     f['raw'] = raw
-    out.use('', f'at or below min {mn}: order up to max {mx}, {raw} (original/gen.py:239-240)')
+    if not added:
+        out.use('', f'at or below min {mn}: order up to max {mx}, {raw} (original/gen.py:239-240)')
     if raw <= 0:
         return out.finish(0, 'zero')
 
@@ -531,8 +583,8 @@ def suggest(request, data, rules):
     elif kind == PO and not vr:
         out.flag('no vendor_rule on the line; vendor minimum not applied')
 
-    # 9. Ending over max.
-    end = pos_ + q
+    # 9. Ending over max (a hub order: after the spokes' transfers go out).
+    end = base + q
     f['ends_at'] = end
     if end > mx:
         limit = mx * PO_OVER_MAX_TOLERANCE if kind == PO else mx
@@ -571,7 +623,7 @@ def suggest(request, data, rules):
                 out.use(cap['rule_id'], f'storage cap {cap_qty}: {phys} already there or coming, '
                                         f'cut to {cut} (RULES.md 11.2)')
                 q = cut
-                if pos_ + q <= mn:
+                if base + q <= mn:
                     out.flag(f'storage cap leaves {yard} at or below min')
         elif category in ('board', 'drywall'):
             out.flag(f"{cap['rule_id']}: {cap['item_or_length']} cap {cap['cap_qty']} "
@@ -579,6 +631,7 @@ def suggest(request, data, rules):
 
     # 11. Transfers: only the sender's spare, in whole packs.
     if kind == TRANSFER:
+        f['need'] = q   # before the sender's spare: what a hub order covers (RULES.md 7.9)
         give = spare if not m else _floor_to(spare, m)
         if give < q:
             out.use('', f'sender {from_yard} has {spare} spare above its min (RULES.md 3.8); '
@@ -588,7 +641,43 @@ def suggest(request, data, rules):
                 out.flag(f'{yard} stays at or below min after this transfer')
 
     # 12. Sheet-level notes.
-    if request.get('sheet_type') == 'hub' and kind == PO:
-        out.flag("hub order: the spokes' shortfalls are not added (RULES.md 7.9, 7.10 not built)")
+    if kind == PO and request.get('spoke_note'):
+        out.flag(request['spoke_note'])
+    elif kind == PO and spokes is not None:
+        out.flag(NETWORK_CHECK_NOT_BUILT)
+    elif request.get('sheet_type') == 'hub' and kind == PO:
+        out.flag("hub order: the spokes' shortfalls are not added (no spokes given; RULES.md 7.9, "
+                 "7.10 not built)")
     f['final'] = q
     return out.finish(q)
+
+
+def spoke_need(s, yard):
+    """One spoke's need from its own Suggestion dict (as_dict()) under these
+    rules, for request['spoke_needs']. A transfer: the whole-pack need before
+    the hub's spare caps it (figures['need']); a PO that rides the hub order:
+    its suggested quantity; 0 when the rules give 0 (above min, 0/0, skip, no
+    12-month sales). No number: qty None, with the reason."""
+    f = s.get('figures') or {}
+    out = {'yard': yard, 'status': s.get('status'), 'qty': None, 'why': '',
+           'no_minmax': 'minmax_source_no_override' in (s.get('decisions') or [])}
+    if s.get('qty') is None:
+        out['why'] = '; '.join(s.get('open') or []) or s.get('status') or 'no number'
+        return out
+    out['qty'] = f.get('need', s['qty']) if s.get('kind') == TRANSFER else s['qty']
+    return out
+
+
+def _spoke_shortfalls(spokes, hub, out):
+    """{yard: qty > 0} from request['spoke_needs']; spokes with no number are flagged."""
+    added = {}
+    for sp in sorted(spokes, key=lambda x: x['yard']):
+        q = sp.get('qty')
+        if q is None:
+            why = NO_PLANNER_MINMAX if sp.get('no_minmax') else (sp.get('why') or 'no number')
+            out.flag(f"{sp['yard']} shortfall not added to the {hub} order: no number under the "
+                     f"existing rules ({sp.get('status') or 'no number'}: {why}); nothing guessed "
+                     f'(RULES.md 7.9)')
+        elif q > 0:
+            added[sp['yard']] = q
+    return added

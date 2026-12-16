@@ -1,5 +1,24 @@
 # Status
 
+## Hub POs add the spokes' shortfalls (2026-12-15)
+
+**Branch:** `hub-shortfalls-1215`. No `rules/*.csv`, migration, workflow, `bistrack/` or `original/` file changed; no check, routing or buyer changed. No network, Supabase or BisTrack call.
+
+**What is built (RULES.md 7.9).**
+- A PO at a yard that other yards get the item from (a transfer from it, or a need that rides its order, by the same routing the sheets use) is a hub PO. `order_sheets` runs `suggest()` for each spoke under the existing rules and passes the results to the hub's `suggest()` as `spoke_needs`. A spoke's shortfall is a transfer's whole-pack need before the hub's spare caps it (`figures['need']`), or a riding line's PO quantity; 0 when the rules give 0.
+- The transfers T come off the hub's position. If that leaves the hub at or below its min, the hub orders up to max from there: (max - position) + T. If the hub stays above min, it covers them from stock and orders nothing. Ceiling tile (ACT) hub POs use the same sum (7.9, second sentence). Pack rounding and the over-max check run on the total, measured after the transfers go out.
+- The hub line's Note names the yards and quantities ("incl. 35 for Eagle, 30 for Montrose (RULES.md 7.9)"), and its figures carry `spoke_shortfalls`. A riding line (STI into Eagle) stays a check line, so it is not ordered twice. Transfer lines are unchanged (still capped by the hub's spare).
+- `build_order_sheets(..., add_spoke_shortfalls=False)` gives the old output (used by the tests to show nothing else moved).
+
+**Left flagged.**
+- A spoke or hub with no approved min/max (active override) adds nothing and gets no invented number. The line says the planner min/max is not rebuilt and BisTrack's is not used. A spoke whose own suggestion has no number for any other reason (rounding over max, missing data) is also flagged and not added.
+- RULES.md 7.10 network check is not applied: 13-week sales are not in the loaded data (only SV 894 12-month sales) and "weeks of cover" is not defined (stock only or with open POs and transfers, at which pace). Not built: 8+ weeks of network cover, moving spare stock instead of buying, pulling from over-max spokes first, and hub order emails from every item in the category at all five yards. Every hub PO with spokes carries this flag.
+- The hub sheet block (error 11 `gj_hub_minmax` vs error 6 `hub_items`, below) is unchanged; hub lines still sit under "Check before ordering" while it stands.
+
+**Question for Max (rule 11, not picked).** Prime Source container items (HB0005 to HB0012, `source_ref` container_items): RULES.md 7.5 says GJ's min/max already covers all yards; 7.9 says the hub order adds the yards' shortfalls. Adding them could count the spokes twice. Until Max answers, these GJ lines keep today's quantity with a flag naming the conflict (`HUB_MINMAX_COVERS_ALL_YARDS` in `planner/order_sheets.py`).
+
+**Tests:** `tests/test_hub_shortfalls.py`, 12 tests on made-up data. Covered: the transfer takes the hub to min (transfer plus back to max, yards named); ceiling tile includes the spoke shortfalls; a riding line is added; the hub or a spoke with no approved min/max gets no number and stays flagged; the container conflict is left open; the 7.10 flag; the hub block is unchanged and non-hub quantities are unchanged (made-up data and `weekly.json`). On `weekly.json` the only changed quantity is GJ DVTSP, 270 to 297 (incl. 28 for Glenwood). Full suite 259 tests, all pass; error tests 14/14; `build_rules_seed.py --check` clean.
+
 ## Buyer order sheets (2026-12-15)
 
 **Branch:** `buyer-sheets-1215`. No `rules/*.csv`, migration, workflow, `bistrack/` or `original/` file changed; no check or suggest logic changed. No network, Supabase or BisTrack call. No drafts.json, no email, nothing sent.
@@ -15,7 +34,7 @@
 
 **Question for Max (rule 11, not picked).** The hub sheet is blocked on real rules: error 11 (`gj_hub_minmax`) needs every GJ hub default on it, including the CertainTeed 0/0 items BET197, EZCS12-12-15, EZCS2-12-12, EZCS4-12-12 and WA14-14 (MM0665 to MM0669), while error 6 (`hub_items`, HB0048 / HB0049: stocked at Montrose only) blocks those items on the GJ hub sheet. Until one of the two rules changes, every hub line sits under "Check before ordering". With HB0048/HB0049 set aside (a test does this on a copy of the rules) the hub sheet passes.
 
-**Still missing.** Item details (`items`) are not in any SmartView we load: category / product group, supplier, unit cost, ABC; until a source is named they come from the input file. Hub orders do not add the spokes' shortfalls (RULES.md 7.9, 7.10). Truck building (JM, GMC, Westpac weights), the gen.py $ hold check (order $ over 3x a year of sales), the zero-stockout borrow for A items (8.4), overstock skip and weeks-of-cover caps, kits, ClarkDietrich bunks. The seven `OPEN_DECISIONS` in suggest.py still give no number, the biggest being items with no override. The .xlsx was checked by the tests (valid zip, well-formed XML, headers parse back), not opened in Excel.
+**Still missing.** Item details (`items`) are not in any SmartView we load: category / product group, supplier, unit cost, ABC; until a source is named they come from the input file. Hub orders add the spokes' shortfalls since `hub-shortfalls-1215` (7.9, top section); the 7.10 network check is still not built. Truck building (JM, GMC, Westpac weights), the gen.py $ hold check (order $ over 3x a year of sales), the zero-stockout borrow for A items (8.4), overstock skip and weeks-of-cover caps, kits, ClarkDietrich bunks. The seven `OPEN_DECISIONS` in suggest.py still give no number, the biggest being items with no override. The .xlsx was checked by the tests (valid zip, well-formed XML, headers parse back), not opened in Excel.
 
 **Tests:** `tests/test_order_sheets.py`, 30 tests on `tests/fixtures/order_sheets/weekly.json` (made up). Full suite 247 tests, all pass; error tests 14/14; `build_rules_seed.py --check` clean.
 
@@ -42,7 +61,7 @@
 6. `history_merge_undecided`: 12-month sales of 0 and HM0002 / HM0003 touch the item.
 7. `missing_data`: needed data missing (stock row, 846 with no customer PO list, 837, 893 on transfers, sales on transfers). Whether missing data blocks the draft is still open (item 2 below).
 
-**Not built** (flagged or not applied): truck building (JM, GMC 2PP/1PP, Westpac); weeks-of-cover caps (16 weeks at winter pace, 90 days; needs monthly sales); "no other yard over max" on POs; hub orders that add the spokes' shortfalls (7.9, 7.10; hub PO lines are flagged); ClarkDietrich bunk sizes (category rule PK0179 rounds in 10s with a flag); aggregate board storage caps (flagged); skip rows matched by supplier, line group, brand or product group (same as the builder).
+**Not built** (flagged or not applied): truck building (JM, GMC 2PP/1PP, Westpac); weeks-of-cover caps (16 weeks at winter pace, 90 days; needs monthly sales); "no other yard over max" on POs; the network check before a hub PO (7.10, flagged; 7.9 spoke shortfalls built since `hub-shortfalls-1215`, top section); ClarkDietrich bunk sizes (category rule PK0179 rounds in 10s with a flag); aggregate board storage caps (flagged); skip rows matched by supplier, line group, brand or product group (same as the builder).
 
 **Tests:** `tests/test_suggest.py`, 35 tests (below-min to max, free stock, open POs and customer PO exclusion, transfers in, pack rounding, nearest pallet, pack conflict, truck items, vendor minimums, skips and holds, storage cap, min/max source, transfers and sender limits, container pallets, history merge, determinism, sheet wiring). Full suite: 217 tests, all pass; error tests 14/14; `build_rules_seed.py --check` clean.
 
