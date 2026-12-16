@@ -38,8 +38,16 @@ Nothing here makes drafts.json, an email draft or sends anything.
      pass_through (single-market Dryvit): the yard orders it on its
      colorist tab (RULES.md 7.4; email_routing ER0100, ER0101).
      rides_hub_order (STI into Eagle, 58SB12 into GJ): on the hub buyer's
-     tab under "Check before ordering" (the hub order does not add the
-     spokes yet, RULES.md 7.9 not built).
+     tab under "Check before ordering"; its need is counted in the hub's
+     PO line (RULES.md 7.9, below).
+   - Hub POs cover their yards (RULES.md 7.9): for a PO at a yard that other
+     yards get the item from (a transfer from it, or a need riding its
+     order), each spoke's own suggestion is passed to suggest() as
+     spoke_needs; the hub line's note names the yards and quantities. A
+     spoke or hub with no approved min/max adds nothing and is flagged.
+     Items whose hub min/max already covers all yards (RULES.md 7.5,
+     HUB_MINMAX_COVERS_ALL_YARDS) are not added: 7.5 vs 7.9 is left open
+     (rule 11). The network check (7.10) is flagged, not applied.
      direct_ship_not_hub (Durango insulation): the hub sheet, Kaleo's JM half
      truck tab (gen.py:338-341, HB0062).
    - Stucco / plaster: the colorist sheet, tab "<Yard> - Colorists"
@@ -76,7 +84,7 @@ from dataclasses import dataclass, field
 from . import checks as C
 from . import rules as R
 from . import sheet as S
-from .suggest import suggest
+from .suggest import spoke_need, suggest
 
 # Sheet keys that are not a person.
 HUB_SHEET = 'Hub'
@@ -90,6 +98,9 @@ SELLER = {'A': 'Top', 'B': 'Regular', 'C': 'Slow'}   # gen.py:67
 NOSUP = {'TO BE DETERMINED', 'UNKNOWN', 'MISC', ''}   # gen.py:51
 NO_SUPPLIER = 'No supplier set in BisTrack'
 STEEL_OVERAGE_MIN = 10   # gen.py:320
+# hub_items source_ref values whose hub min/max already covers all yards
+# (RULES.md 7.5, Prime Source containers): 7.9 would add the spokes on top.
+HUB_MINMAX_COVERS_ALL_YARDS = ('container_items',)
 
 PO_HEADER = ['Item', 'Description', 'Seller', 'On hand', 'On order', 'Min', 'Max', 'Days left',
              'Suggested', 'Order', 'Pack', 'Note', 'Flag / reason', 'Line $', 'Ordered']
@@ -113,6 +124,7 @@ class Route:
     rule_ids: list = field(default_factory=list)
     notes: list = field(default_factory=list)
     review: str = ''           # set: Check before ordering, with this reason
+    rides_hub: str = ''        # rides_hub_order: the hub whose order this need rides
 
 
 @dataclass
@@ -457,8 +469,8 @@ class _Router:
             return Route(sheet, tab, 'po', '', ids, [f'for {self.short(yard)}'],
                          f'{self.short(yard)} need rides the {self.short(hub)} order '
                          f'({", ".join(ids)}): {hub_buyer} adds it to the {self.short(hub)} PO, then '
-                         f'it transfers; the hub order does not add the spokes yet (RULES.md 7.9 '
-                         f'not built)')
+                         f'it transfers; the {self.short(hub)} line\'s suggested quantity includes '
+                         f'it when both yards have a number (RULES.md 7.9)', hub)
         if etype == 'transfer':
             if cat == 'steel' and any(r['hub_role'] == 'transfer_source' for r in erows):
                 ov = self.overrides.get((hub, item), [])
@@ -503,7 +515,8 @@ def _count(counts, key):
     counts[key] = counts.get(key, 0) + 1
 
 
-def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True):
+def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True,
+                       add_spoke_shortfalls=True):
     """inputs: planner.sheet.SheetInputs (inputs_from_fixture / inputs_from_staging).
     items: {item code: {'description', 'vendor' (BisTrack supplier), 'category'
     (gen.py cat() key), 'hub_group' (ACT / grid / insulation / stucco, for hub
@@ -535,7 +548,7 @@ def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_belo
     for yard, item in sorted(keys):
         d = items.get(item) or {}
         line = _candidate(yard, item, d, router, data, rules, run_date, overrides,
-                          review_bistrack_below_min, out.counts)
+                          review_bistrack_below_min, out.counts, add_spoke_shortfalls)
         if line is not None:
             lines.append(line)
 
@@ -550,13 +563,56 @@ def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_belo
     return out
 
 
-def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_bt, counts):
-    rt = router.route(yard, item, d)
+def _request(yard, item, d, rt, run_date):
     line_cat = (d.get('hub_group') or '') if d.get('category') == 'hub' else (d.get('category') or '')
-    request = {'item': item, 'yard': yard, 'from_yard': rt.from_yard, 'kind': rt.kind,
-               'run_date': run_date, 'sheet_type': S.HUB if rt.sheet == HUB_SHEET else '',
-               'vendor_rule': d.get('vendor_rule') or '', 'description': d.get('description') or '',
-               'category': line_cat}
+    return line_cat, {'item': item, 'yard': yard, 'from_yard': rt.from_yard, 'kind': rt.kind,
+                      'run_date': run_date, 'sheet_type': S.HUB if rt.sheet == HUB_SHEET else '',
+                      'vendor_rule': d.get('vendor_rule') or '',
+                      'description': d.get('description') or '', 'category': line_cat}
+
+
+def _spokes(hub, item, d, router):
+    """Yards that get this item from hub: a transfer from it or a need that rides
+    its order, by the same routing the sheets use. [(yard, Route)]."""
+    out = []
+    for y in sorted(router.yards):
+        if y == hub:
+            continue
+        rt = router.route(y, item, d)
+        if (rt.kind == 'transfer' and rt.from_yard == hub) or rt.rides_hub == hub:
+            out.append((y, rt))
+    return out
+
+
+def _add_spoke_needs(request, rt, hub, item, d, router, data, rules, run_date):
+    """RULES.md 7.9 on a PO at a hub: put each spoke's own suggestion (under
+    the existing rules) into request['spoke_needs'], or a note why not."""
+    spokes = _spokes(hub, item, d, router)
+    if not spokes:
+        return
+    hub_rows = [r for r in rules.get('hub_items', []) if r['rule_id'] in rt.rule_ids]
+    conflict = sorted(r['rule_id'] for r in hub_rows
+                      if r.get('source_ref') in HUB_MINMAX_COVERS_ALL_YARDS)
+    if conflict:
+        request['spoke_note'] = (
+            f"hub order: the spokes' shortfalls are not added. RULES.md 7.5 says {router.short(hub)}'s "
+            f'min/max already covers all yards for this item ({", ".join(conflict)}), 7.9 says the '
+            f"hub order adds the yards' shortfalls: not picked (rule 11), question for Max")
+        return
+    needs = []
+    for y, srt in spokes:
+        _cat, sreq = _request(y, item, d, srt, run_date)
+        sreq['sheet_type'] = ''
+        needs.append(spoke_need(suggest(sreq, data.narrow([item]), rules).as_dict(), y))
+    request['spoke_needs'] = needs
+
+
+def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_bt, counts,
+               add_spokes=True):
+    rt = router.route(yard, item, d)
+    line_cat, request = _request(yard, item, d, rt, run_date)
+    if add_spokes and rt.kind == 'po' and rt.sheet != UNROUTED and not rt.rides_hub:
+        _add_spoke_needs(request, rt, yard, item, d, router, data, rules, run_date)
     s = suggest(request, data.narrow([item]), rules).as_dict()
     f = s.get('figures') or {}
     has_ov = bool(overrides.get((yard, item)))
@@ -590,6 +646,9 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
             return None
     if rt.review:
         reasons.insert(0, rt.review)
+    if f.get('spoke_shortfalls'):
+        rt.notes.append('incl. ' + ', '.join(f'{q:g} for {router.short(y)}' for y, q in
+                                             sorted(f['spoke_shortfalls'].items())) + ' (RULES.md 7.9)')
     stock = data.row('stock', yard, item)
     sales = data.row('sales_12m', yard, item)
     sender = data.row('stock', rt.from_yard, item) if rt.from_yard else None
@@ -731,7 +790,8 @@ def _build_one(key, lines, data, rules, run_date, yards):
             ln.review += [f"would block if ordered: {b['check']}: {b['message']}"
                           for b in res.blocks if b['item'] == ln.item and b['yard'] in (ln.yard, ln.route.from_yard, '')]
     if key == HUB_SHEET and draft:
-        bs.review.append("hub orders do not add the spokes' shortfalls yet (RULES.md 7.9, 7.10 not built)")
+        bs.review.append("hub orders add the spokes' shortfalls where both yards have a number "
+                         "(RULES.md 7.9); the network check before a hub PO (7.10) is not applied")
 
     # Tabs.
     tabs = {}
@@ -904,18 +964,23 @@ def write_sheets(result, outdir):
     return names
 
 
+def sheet_counts(bs, run_date):
+    """Per-sheet counts. The one place these numbers are computed: summary() and
+    the browser page (planner/order_summary.py) both use it."""
+    ls = list(bs.lines())
+    po = [ln for ln in ls if not ln.in_check and ln.kind == 'po']
+    return {
+        'sheet': bs.key, 'file': file_name(bs, run_date),
+        'tabs': [t.name for t in bs.tabs],
+        'po_lines': len(po), 'transfer_lines': sum(1 for ln in ls if not ln.in_check and ln.kind == 'transfer'),
+        'check_lines': sum(1 for ln in ls if ln.in_check),
+        'po_dollars': round(_sum(po)[0], 2),
+        'blocked_sections': [s['section'] for s in bs.sections if s['blocked']]}
+
+
 def summary(result):
     """A plain dict (counts only, no names of customers) for the CLI and tests."""
     out = {'run_date': result.run_date, 'source': result.source, 'refusal': result.refusal,
-           'not_on_sheets': dict(sorted(result.counts.items())), 'sheets': []}
-    for bs in result.sheets:
-        ls = list(bs.lines())
-        po = [ln for ln in ls if not ln.in_check and ln.kind == 'po']
-        out['sheets'].append({
-            'sheet': bs.key, 'file': file_name(bs, result.run_date),
-            'tabs': [t.name for t in bs.tabs],
-            'po_lines': len(po), 'transfer_lines': sum(1 for ln in ls if not ln.in_check and ln.kind == 'transfer'),
-            'check_lines': sum(1 for ln in ls if ln.in_check),
-            'po_dollars': round(_sum(po)[0], 2),
-            'blocked_sections': [s['section'] for s in bs.sections if s['blocked']]})
+           'not_on_sheets': dict(sorted(result.counts.items())),
+           'sheets': [sheet_counts(bs, result.run_date) for bs in result.sheets]}
     return json.loads(json.dumps(out, default=str))

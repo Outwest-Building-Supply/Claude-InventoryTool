@@ -23,7 +23,8 @@ explicit items value wins, and 894 rows that disagree for a code leave the field
 Fixture input: items are used as given.
 
 Writes one .xlsx per sheet (buyers, hub, colorists, unrouted review) into DIR and prints
-one line per file (counts only). DIR must be outside this repository (Outwest data does
+one line per file (counts only). Also writes order_summary_<run_date>.html into DIR: one
+static review page (planner/order_summary.py; inline CSS, no script, no external links). DIR must be outside this repository (Outwest data does
 not go into git). No drafts.json, no email, nothing sent.
 """
 import argparse
@@ -36,6 +37,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from planner import order_sheets as O  # noqa: E402
+from planner import order_summary as OS  # noqa: E402
 from planner import rules as R  # noqa: E402
 from planner import sheet as S  # noqa: E402
 
@@ -89,13 +91,17 @@ def main(argv=None):
     result = O.build_order_sheets(inputs, items, run_date,
                                   review_bistrack_below_min=not args.no_bistrack_review)
     names = O.write_sheets(result, args.out)
+    html_name = f'order_summary_{result.run_date}.html'
+    with open(os.path.join(args.out, html_name), 'w', encoding='utf-8') as f:
+        f.write(OS.render_summary_html(result, sample=OS.is_sample(result)))
     summ = O.summary(result)
     for s in summ['sheets']:
         blocked = f" BLOCKED: {', '.join(s['blocked_sections'])}" if s['blocked_sections'] else ''
         print(f"{s['file']}: po_lines={s['po_lines']} transfer_lines={s['transfer_lines']} "
               f"check_lines={s['check_lines']} po_dollars={s['po_dollars']:.0f}{blocked}")
     print('not on a sheet: ' + ', '.join(f'{k}={v}' for k, v in summ['not_on_sheets'].items()))
-    print(f'{len(names)} files in {args.out}')
+    print(f'{len(names)} order sheets in {args.out}')
+    print(f'summary page: {html_name}')
     return 0
 
 

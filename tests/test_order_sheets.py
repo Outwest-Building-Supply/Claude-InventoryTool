@@ -413,9 +413,9 @@ class TestCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             code, out, _ = self.run_cli(FIXTURE, '--out', d)
             self.assertEqual(code, 0)
-            files = sorted(os.listdir(d))
+            files = sorted(f for f in os.listdir(d) if f.endswith('.xlsx'))
             self.assertIn('Order-Sheet_Glenwood_Edwin_2026-12-15.xlsx', files)
-            self.assertIn(f'{len(files)} files in {d}', out)
+            self.assertIn(f'{len(files)} order sheets in {d}', out)
 
     def test_cli_refuses_inside_repo(self):
         code, _, err = self.run_cli(FIXTURE, '--out', os.path.join(ROOT, 'out-test'))
