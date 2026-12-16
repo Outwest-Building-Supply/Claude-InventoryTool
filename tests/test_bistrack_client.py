@@ -151,7 +151,7 @@ class TestAllowlist(BisTrackTestBase):
         self.assertEqual(set(smartviews.default_filters(866)),
                          {'DateFrom', 'DateTo', 'Branch', 'Supplier', 'ProductCode', 'LatestOnly'})
         for sv in (845, 846, 847, 866):
-            self.assertFalse(smartviews.SMARTVIEWS[sv]['filters_confirmed'])
+            self.assertTrue(smartviews.SMARTVIEWS[sv]['filters_confirmed'])
 
     def test_base_url_must_be_https_and_is_never_echoed(self):
         for bad in ('not-a-url-SECRETVALUE', 'http://example.com/x', 'ftp://h/x', ''):

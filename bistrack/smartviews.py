@@ -27,9 +27,9 @@ SMARTVIEWS = {
         # Rulebook v2 sec. 5: 845 Monthly Usage takes Branch, ProductCode,
         # Months; every filter on every call, "" for blanks. Blank Branch =
         # all yards. Blank Months = 36 per the 12/5 archive (not stated in
-        # Clean Draft v2), so "" is sent. Not confirmed until a live read succeeds.
+        # Clean Draft v2), so "" is sent. Live read OK 12/15 (PR probe).
         'default_filters': {'Branch': '', 'ProductCode': '', 'Months': ''},
-        'filters_confirmed': False,
+        'filters_confirmed': True,
     },
     893: {
         'name': 'Planner - MinMax Setup Check by Yard v1',
@@ -41,14 +41,14 @@ SMARTVIEWS = {
         'default_filters': {},  # TODO: confirm filter names with Hugh.
         'filters_confirmed': False,
     },
-    # Rulebook v2 sec. 5 (recorded names; not confirmed until a live read
-    # succeeds). Branch takes the BisTrack Branch ID (GW 1, Eagle 2,
+    # Rulebook v2 sec. 5 (recorded names; live read OK 12/15 (PR probe); was
+    # unconfirmed). Branch takes the BisTrack Branch ID (GW 1, Eagle 2,
     # Montrose 4, GJ 6, Durango 8), not the yard code; "" = all yards.
-    846: {'name': None, 'filters_confirmed': False,
+    846: {'name': None, 'filters_confirmed': True,
           'default_filters': {'Branch': '', 'ProductCode': '', 'Supplier': ''}},
-    847: {'name': None, 'filters_confirmed': False,
+    847: {'name': None, 'filters_confirmed': True,
           'default_filters': {'Branch': '', 'ProductCode': '', 'Customer': ''}},
-    866: {'name': None, 'filters_confirmed': False,
+    866: {'name': None, 'filters_confirmed': True,
           'default_filters': {'DateFrom': '', 'DateTo': '', 'Branch': '', 'Supplier': '',
                               'ProductCode': '', 'LatestOnly': ''}},
 }
