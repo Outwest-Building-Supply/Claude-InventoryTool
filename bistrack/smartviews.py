@@ -24,9 +24,11 @@ SMARTVIEWS = {
     },
     845: {
         'name': None,  # TODO: confirm the SmartView name with Hugh.
-        # All yards = blank branch filter. TODO: confirm the filter name
-        # ("Branch" assumed, as on 894) and whether 845 has other filters.
-        'default_filters': {'Branch': ''},
+        # Rulebook v2 sec. 5: 845 Monthly Usage takes Branch, ProductCode,
+        # Months; every filter on every call, "" for blanks. Blank Branch =
+        # all yards. Blank Months = 36 per the 12/5 archive (not stated in
+        # Clean Draft v2), so "" is sent. Not confirmed until a live read succeeds.
+        'default_filters': {'Branch': '', 'ProductCode': '', 'Months': ''},
         'filters_confirmed': False,
     },
     893: {
@@ -39,9 +41,16 @@ SMARTVIEWS = {
         'default_filters': {},  # TODO: confirm filter names with Hugh.
         'filters_confirmed': False,
     },
-    846: {'name': None, 'default_filters': {}, 'filters_confirmed': False},  # TODO: confirm with Hugh.
-    847: {'name': None, 'default_filters': {}, 'filters_confirmed': False},  # TODO: confirm with Hugh.
-    866: {'name': None, 'default_filters': {}, 'filters_confirmed': False},  # TODO: confirm with Hugh.
+    # Rulebook v2 sec. 5 (recorded names; not confirmed until a live read
+    # succeeds). Branch takes the BisTrack Branch ID (GW 1, Eagle 2,
+    # Montrose 4, GJ 6, Durango 8), not the yard code; "" = all yards.
+    846: {'name': None, 'filters_confirmed': False,
+          'default_filters': {'Branch': '', 'ProductCode': '', 'Supplier': ''}},
+    847: {'name': None, 'filters_confirmed': False,
+          'default_filters': {'Branch': '', 'ProductCode': '', 'Customer': ''}},
+    866: {'name': None, 'filters_confirmed': False,
+          'default_filters': {'DateFrom': '', 'DateTo': '', 'Branch': '', 'Supplier': '',
+                              'ProductCode': '', 'LatestOnly': ''}},
 }
 
 # Header names that may hold the item code, tried in order (compared without

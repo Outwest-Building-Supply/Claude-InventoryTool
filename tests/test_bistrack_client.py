@@ -145,7 +145,13 @@ class TestAllowlist(BisTrackTestBase):
         self.assertEqual(ALLOWED_SMARTVIEW_IDS, {893, 894, 845, 846, 847, 837, 866})
         self.assertEqual(set(smartviews.SMARTVIEWS), set(ALLOWED_SMARTVIEW_IDS))
         self.assertEqual(smartviews.default_filters(894), {'Branch': '', 'Supplier': '', 'ProductCode': ''})
-        self.assertEqual(smartviews.default_filters(845), {'Branch': ''})
+        self.assertEqual(smartviews.default_filters(845), {'Branch': '', 'ProductCode': '', 'Months': ''})
+        self.assertEqual(smartviews.default_filters(846), {'Branch': '', 'ProductCode': '', 'Supplier': ''})
+        self.assertEqual(smartviews.default_filters(847), {'Branch': '', 'ProductCode': '', 'Customer': ''})
+        self.assertEqual(set(smartviews.default_filters(866)),
+                         {'DateFrom', 'DateTo', 'Branch', 'Supplier', 'ProductCode', 'LatestOnly'})
+        for sv in (845, 846, 847, 866):
+            self.assertFalse(smartviews.SMARTVIEWS[sv]['filters_confirmed'])
 
     def test_base_url_must_be_https_and_is_never_echoed(self):
         for bad in ('not-a-url-SECRETVALUE', 'http://example.com/x', 'ftp://h/x', ''):

@@ -1,7 +1,7 @@
 name: bistrack-probe
 
 # Read-only probe (Session 4 design input): rows, pages, complete and column
-# names for SmartViews 893, 846, 847, 837, 866. No row data, no artifacts.
+# names for SmartViews 845, 893, 846, 847, 837, 866. No row data, no artifacts.
 
 on:
   workflow_dispatch:

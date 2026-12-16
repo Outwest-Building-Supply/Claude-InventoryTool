@@ -1,4 +1,4 @@
-"""Read-only probe of SmartViews 893, 846, 847, 837, 866 (Session 4 design input).
+"""Read-only probe of SmartViews 845, 893, 846, 847, 837, 866 (Session 4 design input).
 
 Prints per SmartView: rows, pages, complete PASS/FAIL, and the column names
 (schema only). Never prints row data, secrets or tokens. CSVs go to
@@ -17,7 +17,7 @@ from bistrack.client import BisTrackClient, BisTrackError, choose_base_url  # no
 from bistrack.export import authenticate, run_export  # noqa: E402
 from bistrack.smartviews import default_filters  # noqa: E402
 
-VIEWS = (893, 846, 847, 837, 866)
+VIEWS = (845, 893, 846, 847, 837, 866)
 
 
 def main(env=None):
