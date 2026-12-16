@@ -1,0 +1,33 @@
+{
+  "_about": "Made-up test data for tests/test_sheet_builder.py. SV 846, 847 and 866 are left out on purpose (not loaded live yet). Quantities are invented.",
+  "sheet": {
+    "sheet_type": "transfer",
+    "run_date": "2026-12-15",
+    "lines": [
+      {"item": "58DS8", "yard": "Grand Junction", "from_yard": "Glenwood Springs", "qty": 40, "unit": "sheet"}
+    ]
+  },
+  "inputs": {
+    "source": "fixture transfer_missing_views",
+    "datasets": {
+      "stock": [
+        {"yard": "Glenwood Springs", "item": "58DS8", "on_hand": 200, "allocated": 0},
+        {"yard": "Grand Junction", "item": "58DS8", "on_hand": 10, "allocated": 0}
+      ],
+      "setup": [
+        {"yard": "Glenwood Springs", "item": "58DS8", "stocked": "Y", "min": 40, "max": 200},
+        {"yard": "Grand Junction", "item": "58DS8", "stocked": "Y", "min": 40, "max": 120}
+      ],
+      "open_pos": null,
+      "open_sos": null,
+      "open_transfers": [
+        {"transfer": "X-2", "item": "58DS8", "from": "Glenwood Springs", "to": "Grand Junction", "qty": 5}
+      ],
+      "receipt_costs": null,
+      "sales_12m": [
+        {"yard": "Grand Junction", "item": "58DS8", "sold_12m": 300}
+      ],
+      "customer_po_lines": null
+    }
+  }
+}

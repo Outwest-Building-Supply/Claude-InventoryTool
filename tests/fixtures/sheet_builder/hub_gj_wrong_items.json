@@ -1,0 +1,33 @@
+{
+  "_about": "Made-up test data for tests/test_sheet_builder.py: a GJ hub sheet with a not-hub item and without the agreed GJ hub min/max lines. Quantities are invented.",
+  "sheet": {
+    "sheet_type": "hub",
+    "hub_yard": "Grand Junction",
+    "run_date": "2026-12-15",
+    "lines": [
+      {"item": "LD", "yard": "Grand Junction", "qty": 10, "unit": "ctn"},
+      {"item": "DGLW424", "yard": "Grand Junction", "qty": 48, "unit": "ctn", "category": "grid",
+       "sheet_min": 8784, "sheet_max": 11328}
+    ]
+  },
+  "inputs": {
+    "source": "fixture hub_gj_wrong_items",
+    "datasets": {
+      "stock": [
+        {"yard": "Grand Junction", "item": "LD", "on_hand": 5, "allocated": 0},
+        {"yard": "Grand Junction", "item": "DGLW424", "on_hand": 100, "allocated": 0}
+      ],
+      "setup": [
+        {"yard": "Grand Junction", "item": "DGLW424", "stocked": "Y", "min": 8784, "max": 11328}
+      ],
+      "open_pos": [
+        {"po": "T-300", "yard": "Grand Junction", "item": "DGLW424", "qty": 48}
+      ],
+      "open_sos": null,
+      "open_transfers": null,
+      "receipt_costs": null,
+      "sales_12m": null,
+      "customer_po_lines": []
+    }
+  }
+}

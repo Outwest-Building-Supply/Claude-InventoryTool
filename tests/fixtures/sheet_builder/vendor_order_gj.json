@@ -1,0 +1,40 @@
+{
+  "_about": "Made-up test data for tests/test_sheet_builder.py. Item codes are real product codes so the rules tables apply; every quantity, PO number and person is invented. No prices, no customers.",
+  "sheet": {
+    "sheet_type": "vendor_order",
+    "run_date": "2026-12-15",
+    "email": {"message_type": "test_vendor_order", "yard": "Grand Junction", "to": ["BuyerA"], "cc": []},
+    "lines": [
+      {"item": "2310", "yard": "Grand Junction", "qty": 80, "unit": "ctn", "vendor": "USG",
+       "vendor_rule": "VM0001", "stock_used": 10, "network_supply": 33}
+    ]
+  },
+  "inputs": {
+    "source": "fixture vendor_order_gj",
+    "datasets": {
+      "stock": [
+        {"yard": "Grand Junction", "item": "2310", "on_hand": 10, "allocated": 0},
+        {"yard": "Glenwood Springs", "item": "2310", "on_hand": 5, "allocated": 2}
+      ],
+      "setup": [
+        {"yard": "Grand Junction", "item": "2310", "stocked": "Y", "min": 80, "max": 160}
+      ],
+      "open_pos": [
+        {"po": "T-100", "yard": "Grand Junction", "item": "2310", "qty": 20}
+      ],
+      "open_sos": [
+        {"so": "S-1", "yard": "Grand Junction", "item": "2310", "qty": 3}
+      ],
+      "open_transfers": [
+        {"transfer": "X-1", "item": "2310", "from": "Glenwood Springs", "to": "Grand Junction", "qty": 2}
+      ],
+      "receipt_costs": [
+        {"yard": "Grand Junction", "item": "2310", "receipt": "R-1"}
+      ],
+      "sales_12m": [
+        {"yard": "Grand Junction", "item": "2310", "sold_12m": 500}
+      ],
+      "customer_po_lines": []
+    }
+  }
+}
