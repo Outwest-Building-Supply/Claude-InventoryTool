@@ -13,7 +13,10 @@ table that says which check runs where), and returns a SheetResult:
   nothing reads the clock, the network or a random source (error 10).
 
 What the builder does NOT do (open items, STATUS.md "Sheet builder"):
-- It does not work out order quantities. Lines come in from the caller.
+- It does not set order quantities. Lines come in from the caller. With
+  build_sheet(..., suggest=True) each line also gets a suggested quantity
+  from planner/suggest.py beside the buyer's qty (a review flag when they
+  differ or there is no number); qty itself is never changed.
 - It does not guess. Input data that is missing (a SmartView not loaded or
   empty, the customer PO list not given) means the checks that
   need it are not run, and every line they would cover is FLAGged "not
@@ -240,6 +243,8 @@ class DraftLine:
     sheet_max: float = None
     notes: list = field(default_factory=list)   # note_currency: [{'note_date', 'source', 'text'}]
     review: list = field(default_factory=list)  # FLAG messages (output)
+    suggested_qty: float = None  # output of build_sheet(suggest=True); beside qty, never replaces it
+    suggestion: dict = None      # planner/suggest.py Suggestion.as_dict() (output)
 
     @property
     def is_transfer(self):
@@ -438,14 +443,20 @@ class _Collector:
                 self.flag_sheet(msg)
 
 
-def build_sheet(sheet, inputs, rules=None):
+def build_sheet(sheet, inputs, rules=None, suggest=False):
     """Run every applicable check on `sheet` and return a SheetResult.
-    Pure: same sheet, inputs and rules give the same result."""
+    Pure: same sheet, inputs and rules give the same result.
+
+    suggest=True also fills each line's suggested_qty and suggestion
+    (planner/suggest.py) BESIDE the buyer's qty, and adds a review flag when
+    there is no suggested number or it differs from qty. It never changes qty,
+    and never adds a block."""
     sheet = copy.deepcopy(sheet)
     _validate(sheet)
     rules = rules if rules is not None else load_rules()
     for ln in sheet.lines:
         ln.review = []
+        ln.suggested_qty, ln.suggestion = None, None
     sheet.lines.sort(key=DraftLine.sort_key)
     out = _Collector(sheet)
     names = checks_for(sheet.sheet_type, sheet.hub_yard)
@@ -481,6 +492,8 @@ def build_sheet(sheet, inputs, rules=None):
 
     _pending_sweep(sheet, rules, out)
     _skip_flags(sheet, rules, out)
+    if suggest:
+        _suggestions(sheet, inputs, rules, out)
 
     result = SheetResult(sheet.sheet_type, sheet.lines, out.review, out.blocks, run, not_run)
     if not result.blocked:
@@ -818,6 +831,23 @@ def _pending_sweep(sheet, rules, out):
                     msg = (f"pending: {row['rule_id']} ({table}) is used but still waits on: "
                            f'{R.pending_text(row)}')
                 out.flag_line(i, msg, row['rule_id'])
+
+
+def _suggestions(sheet, inputs, rules, out):
+    """Suggested quantity beside each line (planner/suggest.py). Flags only."""
+    from .suggest import suggest   # local import: suggest.py imports checks, not sheet
+    for i, ln in enumerate(sheet.lines):
+        s = suggest({'item': ln.item, 'yard': ln.yard, 'from_yard': ln.from_yard,
+                     'kind': 'transfer' if ln.is_transfer else 'po', 'run_date': sheet.run_date,
+                     'sheet_type': sheet.sheet_type, 'vendor_rule': ln.vendor_rule,
+                     'description': ln.description, 'category': ln.category},
+                    inputs.datasets, rules)
+        ln.suggested_qty, ln.suggestion = s.qty, s.as_dict()
+        if s.qty is None:
+            out.flag_line(i, f"suggest: no suggested quantity ({s.status}): {'; '.join(s.open)}")
+        elif s.qty != ln.qty:
+            out.flag_line(i, f'suggest: buyer qty {ln.qty}, suggested {s.qty} '
+                             f"({', '.join(s.rule_ids) or 'min/max math'}); the buyer's qty is kept")
 
 
 def _skip_flags(sheet, rules, out):

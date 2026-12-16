@@ -41,7 +41,7 @@ Exists today:
 
 Planned:
 
-- The sheet builder's open items (suggested quantities, skip check): see `STATUS.md` "Sheet builder". SmartView columns for 893/894/846/847/837/866 are mapped in `SV_COLUMNS` from the live read-only probe headers (2026-12-15); 846/847 read the yard from `Branch ID` via `yards.branch_id`.
+- The sheet builder's open items (skip check, and the named decisions that still stop a suggested quantity): see `STATUS.md` "Sheet builder" and "Suggested quantities". `planner/suggest.py` (2026-12-15) is the suggested-quantity math (pure function; `build_sheet(..., suggest=True)` puts it beside the buyer's qty, never replacing it); tests in `tests/test_suggest.py`. SmartView columns for 893/894/846/847/837/866 are mapped in `SV_COLUMNS` from the live read-only probe headers (2026-12-15); 846/847 read the yard from `Branch ID` via `yards.branch_id`.
 
 ## Running tests
 

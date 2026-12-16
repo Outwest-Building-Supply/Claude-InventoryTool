@@ -1,5 +1,32 @@
 # Status
 
+## Suggested quantities (2026-12-15)
+
+**Branch:** `suggested-qty-1215`. No `rules/*.csv`, migration, workflow, `bistrack/` or `original/` file changed; no check changed; no test weakened. No network or BisTrack call.
+
+**What it does.** `planner/suggest.py` `suggest(request, data, rules)` is a pure function: for one item at one yard (PO line, or transfer from a sender) it returns a `Suggestion` with `qty` (a number, 0, or None), `status` (suggested / zero / hold / needs_decision / needs_data / not_built), the `rule_ids` and `reasons` used, `flags` for a person, `open` (why there is no number) and `figures` (position, min/max, raw, rounded, candidates). Same input in any row order gives the same output. `build_sheet(..., suggest=True)` fills `DraftLine.suggested_qty` and `suggestion` BESIDE the buyer's `qty` (never replaced) and adds a review flag when there is no number or it differs. Default is off, so the existing builder output is unchanged.
+
+**Rules followed** (sources in the module docstring):
+- Position = free stock (on hand minus allocated) + open POs after the customer PO exclusion (`check_customer_po`) + open transfers into the yard (RULES.md 3.1, 8.5, 8.6). Uses `plan.free_stock`; never-out items show `plan.plan_item` network supply and flag that the run-out test is not built.
+- At or below min: order up to max (RULES.md 3.8; original/gen.py:239-240). An active `minmax_overrides` row wins over BisTrack on a PO line, with a flag when SV 893 differs (RULES.md 1.6, 9.1; original/check.py:41-42). 0/0 = nothing (10.6).
+- Skips: permanent or no-duration skip = 0; unexpired one-time hold = no number until its date; expired hold ignored (rules/README.md Q18).
+- Whole packs from `pack_sizes` (round up), plus the explicit rules: nearest full pallet at least 1 (Western Interior grid), whole 58F12 trucks, one CCW lift per order, board by the bunk, GJ container items in full pallets of 48 if the yard sells a pallet in about 3 months, else loose. A PO may end up to 10% over max (original/check.py:44); a transfer must end at or under max (3.8).
+- Per-item vendor minimum (`pack_min`) raises the quantity; order-level minimums are flagged (the order is checked by `vendor_minimum`). Per-item storage caps cut to what fits, in whole packs (11.2, 11.3).
+- Transfers: receiving yard sold it in 12 months; sender keeps its min and ships free stock only, in whole packs; Durango flagged as last resort (3.8, 10.10, 10.11).
+
+**No number, listed as a decision** (`OPEN_DECISIONS` in `planner/suggest.py`; also in `docs/pending-answers.md`):
+1. `minmax_source_no_override`: an item with no active override. RULES.md 1.6 says the planner's own min/max (not rebuilt), not BisTrack. Until decided, only items with an override get a number. This is the biggest gap.
+2. `transfer_minmax_override_vs_bistrack`: override and SV 893 disagree on a transfer (sheet builder item 5).
+3. `rounding_over_max`: rounding up to a whole pack ends over max (PO more than 10% over; transfer any). Both candidates are given.
+4. `pack_rules_disagree`: two active pack rows give different multiples (for example Glenwood CDSC: PK0121 box of 100 vs PK0171 tens).
+5. `skip_vs_override`: a no-duration skip and a non-zero override on the same item and yard. Only one in the data today: GJ DVTF (SK0238 vs MM0647 17/34).
+6. `history_merge_undecided`: 12-month sales of 0 and HM0002 / HM0003 touch the item.
+7. `missing_data`: needed data missing (stock row, 846 with no customer PO list, 837, 893 on transfers, sales on transfers). Whether missing data blocks the draft is still open (item 2 below).
+
+**Not built** (flagged or not applied): truck building (JM, GMC 2PP/1PP, Westpac); weeks-of-cover caps (16 weeks at winter pace, 90 days; needs monthly sales); "no other yard over max" on POs; hub orders that add the spokes' shortfalls (7.9, 7.10; hub PO lines are flagged); ClarkDietrich bunk sizes (category rule PK0179 rounds in 10s with a flag); aggregate board storage caps (flagged); skip rows matched by supplier, line group, brand or product group (same as the builder).
+
+**Tests:** `tests/test_suggest.py`, 35 tests (below-min to max, free stock, open POs and customer PO exclusion, transfers in, pack rounding, nearest pallet, pack conflict, truck items, vendor minimums, skips and holds, storage cap, min/max source, transfers and sender limits, container pallets, history merge, determinism, sheet wiring). Full suite: 217 tests, all pass; error tests 14/14; `build_rules_seed.py --check` clean.
+
 ## Sheet builder (wiring the checks into one draft) (2026-12-15)
 
 **Branch:** `sheet-builder-1215`. Nothing applied to Supabase, no BisTrack or network call, no `rules/*.csv`, migration, workflow, `bistrack/` or `original/` file changed. No check signature or behaviour changed; no test weakened.
@@ -55,7 +82,7 @@ SV 847 (open sales orders) and SV 866 (receipt costs) feed no check yet: when mi
 4. Skip check: RULES.md 3.8 "not skipped or legacy" is not among the 14 checks; the builder only flags active skips.
 5. Transfer min/max source: the transfer check uses BisTrack's 893 min/max; where an active `minmax_overrides` row differs, the line is flagged. Which one should win is not decided.
 6. History merges: not applied by the builder; HM0002 / HM0003 undecided (unchanged).
-7. Order quantities: the builder checks the lines it is given; the suggested-quantity math is not built.
+7. Order quantities: the builder checks the lines it is given. Built 2026-12-15: `planner/suggest.py` suggests a quantity beside each line (`build_sheet(..., suggest=True)`); seven named decisions still give no number (see "Suggested quantities" at the top).
 8. Pack size on transfers is checked at the receiving yard's pack rules.
 9. Pending sweep by vendor name matches the rule's vendor text from the start (e.g. "Prime Source" flags both Prime Source programs); only ever a flag.
 
