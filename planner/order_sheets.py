@@ -904,18 +904,23 @@ def write_sheets(result, outdir):
     return names
 
 
+def sheet_counts(bs, run_date):
+    """Per-sheet counts. The one place these numbers are computed: summary() and
+    the browser page (planner/order_summary.py) both use it."""
+    ls = list(bs.lines())
+    po = [ln for ln in ls if not ln.in_check and ln.kind == 'po']
+    return {
+        'sheet': bs.key, 'file': file_name(bs, run_date),
+        'tabs': [t.name for t in bs.tabs],
+        'po_lines': len(po), 'transfer_lines': sum(1 for ln in ls if not ln.in_check and ln.kind == 'transfer'),
+        'check_lines': sum(1 for ln in ls if ln.in_check),
+        'po_dollars': round(_sum(po)[0], 2),
+        'blocked_sections': [s['section'] for s in bs.sections if s['blocked']]}
+
+
 def summary(result):
     """A plain dict (counts only, no names of customers) for the CLI and tests."""
     out = {'run_date': result.run_date, 'source': result.source, 'refusal': result.refusal,
-           'not_on_sheets': dict(sorted(result.counts.items())), 'sheets': []}
-    for bs in result.sheets:
-        ls = list(bs.lines())
-        po = [ln for ln in ls if not ln.in_check and ln.kind == 'po']
-        out['sheets'].append({
-            'sheet': bs.key, 'file': file_name(bs, result.run_date),
-            'tabs': [t.name for t in bs.tabs],
-            'po_lines': len(po), 'transfer_lines': sum(1 for ln in ls if not ln.in_check and ln.kind == 'transfer'),
-            'check_lines': sum(1 for ln in ls if ln.in_check),
-            'po_dollars': round(_sum(po)[0], 2),
-            'blocked_sections': [s['section'] for s in bs.sections if s['blocked']]})
+           'not_on_sheets': dict(sorted(result.counts.items())),
+           'sheets': [sheet_counts(bs, result.run_date) for bs in result.sheets]}
     return json.loads(json.dumps(out, default=str))
