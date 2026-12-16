@@ -8,14 +8,14 @@
 
 - `planner/sheet.py`: `build_sheet(sheet, inputs, rules=None)` runs every check that applies to the sheet type and returns a `SheetResult`. Any BLOCK from any check: `blocked` is true, `blocks` lists them all, `draft` is None. FLAGs go in the review column of the line they are about (`DraftLine.review`); flags about no single line go in `SheetResult.review`. Same input gives the same output: lines and data rows are sorted first, nothing reads the clock or network (a test reverses every list and compares the JSON).
 - Inputs (`SheetInputs`), two loaders, both pure:
-  - `inputs_from_staging(latest_good_night, staging, yards, column_maps=None)`: rows already fetched from Supabase. No row in `latest_good_night` (or not `passed`) means the planner refuses to run: a sheet-level block, no checks run (the migration's rule; it never falls back to an older night). Only rows of that night are used. Column map per SmartView in `SV_COLUMNS`: 893 and 837 use the headers recorded in the nightly-load migration; 893/837 `Branch Code` is read as `yards.yard_code`. 894, 846, 847 and 866 columns are not confirmed, so those datasets are missing unless a confirmed map is passed in.
+  - `inputs_from_staging(latest_good_night, staging, yards, column_maps=None)`: rows already fetched from Supabase. No row in `latest_good_night` (or not `passed`) means the planner refuses to run: a sheet-level block, no checks run (the migration's rule; it never falls back to an older night). Only rows of that night are used. Column map per SmartView in `SV_COLUMNS`: 893 and 837 use the headers recorded in the nightly-load migration; 893/837 `Branch Code` is read as `yards.yard_code`. 894, 846, 847 and 866 use the headers the live read-only probe returned (2026-12-15): 894 `Branch Code`, `Product Code`, `On Hand`, `Allocated`, `Qty Sold 12M` (stock and 12-month sales); 846 `PO Number`, `Branch ID`, `Product Code`, `Stock Qty Outstanding`; 847 `Order Number`, `Branch ID`, `Product Code`, `Qty Outstanding`; 866 `Branch Code`, `Product Code`, `PO Number`, `Receipt Number`, `Receipt Date`, `Qty Received (Stock UOM)`. `Branch Code` maps through `yards.yard_code`; 846/847 `Branch ID` through `yards.branch_id` (the `Branch` column is never read as a yard). Unknown codes or IDs: row skipped with a note. `column_maps` can still override a view.
   - `inputs_from_fixture(data)`: saved fixtures already in the dataset shapes (`DATASETS` in the module).
   - Missing or empty data is never guessed: the checks that need it are not run, and every line they would cover is FLAGged "not checked, data missing (...)". The empty customer PO list is the one empty list that is a real answer (none).
 - Error 4: the buyer-maintained customer PO list goes through `check_customer_po` unchanged; every exclusion is flagged on its line; the open POs after exclusion feed `check_transfers_not_stock` and the plan. No list given: both checks are not run and the lines are flagged.
 - History merges: none applied. Where 12-month sales are used (transfer check), lines whose item and yard have a history merge are flagged; HM0002 and HM0003 say "undecided". The merge rows are unchanged.
 - Pending rows: besides the checks' own flags, every pending / open_question row and every active row with `pending_on` that touches a line (by item code, regex, category, or vendor name for `vendor_notes` / `vendor_minimums`) is flagged on it, once (e.g. MM0679, SK0445, HB0051, VN0006, PK0233 to PK0238, SU0160).
 - Skips: no check reads `item_skips`, so active skip rows covering a line are flagged (holds past `expires_on` are not applied and not flagged). Not a block: see open items.
-- Tests: `tests/test_sheet_builder.py` (34 tests) on three made-up fixtures in `tests/fixtures/sheet_builder/` (real product codes so the rules apply; invented quantities, PO numbers and people; no prices or customers). Email tests pass a made-up routing table and people list.
+- Tests: `tests/test_sheet_builder.py` (38 tests) on three made-up fixtures in `tests/fixtures/sheet_builder/` (real product codes so the rules apply; invented quantities, PO numbers and people; no prices or customers). Email tests pass a made-up routing table and people list.
 
 ### Draft-line fields (`DraftLine`)
 
@@ -42,15 +42,14 @@
 
 SV 847 (open sales orders) and SV 866 (receipt costs) feed no check yet: when missing, every line (847) or every PO line (866) is flagged that job demand / price vs cheapest receipt was not checked.
 
-### Stubbed because live SmartView data is missing
+### Live SmartView data
 
-- 846, 847, 866 return JSON null (filters wait on Hugh), so every live night fails and `latest_good_night` is empty: on live data the builder refuses to run today. Fixtures stand in.
-- 894 column names are not recorded: `stock` (and `sales_12m`) are missing on the Supabase path until a confirmed map is added to `SV_COLUMNS`.
-- 12-month sales: no confirmed source (845 is not in the nightly load; an 894 column is not confirmed). The transfer check is "not checked" without it.
+- 2026-12-15: the live read-only probe returned rows and headers for 846, 847 and 866 (earlier they returned JSON null). All five nightly views now have a column map in `SV_COLUMNS`. The builder still refuses to run on any night that `latest_good_night` does not return as passed. Fixtures stand in for tests.
+- 12-month sales come from 894 `Qty Sold 12M` (845 is not in the nightly load).
 
 ### Open items (also in `docs/pending-answers.md`, "Sheet builder")
 
-1. Column names for 894 (stock, allocated, 12-month sales), 846, 847, 866, and the 12-month sales source (Hugh).
+1. Closed 2026-12-15: SmartView columns mapped from the live probe headers (see "Inputs" above).
 2. A check that cannot run for missing data FLAGs (this brief); decide whether it should BLOCK the draft instead (RULES.md 3.10 says "say which check can't be done").
 3. Vendor to vendor_minimums rule: not in the data (a vendor can have several rules by category and yard). Lines carry `vendor_rule` set by the caller; lines without one are flagged.
 4. Skip check: RULES.md 3.8 "not skipped or legacy" is not among the 14 checks; the builder only flags active skips.
@@ -91,7 +90,7 @@ SV 847 (open sales orders) and SV 866 (receipt costs) feed no check yet: when mi
 (History: built later on 2026-12-15, see "Sheet builder" at the top.) There was no sheet builder yet: `planner/plan.py` is the stock math for one item, and each check takes its own input shape. No test or doc specifies a draft format, so this was not built. Decisions needed:
 
 1. **Draft shape:** one sheet-line format (item, yard, vendor, qty, unit, category, sheet type: vendor order / transfer / hub) that every check reads from.
-2. **Inputs:** read from Supabase `latest_good_night` staging tables (jsonb per SmartView) or from CSV exports; and which SmartView supplies each field (846, 847, 866 filters still wait on Hugh).
+2. **Inputs:** read from Supabase `latest_good_night` staging tables (jsonb per SmartView) or from CSV exports; and which SmartView supplies each field (846, 847, 866 filters still wait on Hugh). (Later on 2026-12-15 the live probe returned rows and headers for all three; see the top section.)
 3. **Which checks per sheet type** (e.g. hub items and GJ hub min/max only on the hub sheet; email routing on the draft email).
 4. **Outcome rule:** any BLOCK stops the draft (CLAUDE.md rule 10); FLAGs go where (a review column on the sheet, or a separate list)?
 5. **Error 4 input:** the customer PO identification convention (still open).
@@ -168,7 +167,7 @@ SV 847 (open sales orders) and SV 866 (receipt costs) feed no check yet: when mi
 
 ### Done
 
-- Read-only probe (`scripts/probe_smartviews.py`, workflow `bistrack-probe`): 893 rows=70 PASS; 837 rows=28 PASS; 846, 847 and 866 return JSON null (filters not confirmed with Hugh, same as 845). 894 rows=8,959 (Session 3).
+- Read-only probe (`scripts/probe_smartviews.py`, workflow `bistrack-probe`): 893 rows=70 PASS; 837 rows=28 PASS; 846, 847 and 866 return JSON null (filters not confirmed with Hugh, same as 845). 894 rows=8,959 (Session 3). (2026-12-15: the probe now returns rows and headers for 846, 847 and 866.)
 - Migration `supabase/migrations/20261212000000_nightly_load.sql` (**not applied; waits for Graham's yes**): `load_night` (one row per night, running/passed/failed), `load_log` (one row per SmartView pull: row count, pages, complete, pass/fail), `bistrack_sv893`, `bistrack_sv894`, `bistrack_sv846`, `bistrack_sv847`, `bistrack_sv837`, `bistrack_sv866` (one row per BisTrack row as jsonb, tied to the night), views `latest_night` and `latest_good_night` (empty unless the latest night passed, so the planner refuses to run). RLS on every table. Checked on a throwaway local Postgres: all three migrations apply cleanly.
 - `scripts/nightly_load.py` and workflow `bistrack-nightly-load` (08:00 UTC nightly, manual with dry_run and simulate_failure). Any short, null or failed pull, or failed insert, marks the night failed. Pull requests always dry-run and get no Supabase secrets.
 - `tests/test_nightly_load.py`; required tests pass (89).
@@ -181,7 +180,7 @@ SV 847 (open sales orders) and SV 866 (receipt costs) feed no check yet: when mi
 
 ### Open
 
-- 846, 847, 866 (and 845) need filter names from Hugh. Until then every night is marked failed and the PR dry-run check is red by design.
+- 846, 847, 866 (and 845) need filter names from Hugh. Until then every night is marked failed and the PR dry-run check is red by design. (2026-12-15: the read-only probe now returns rows for 846, 847 and 866; 845 is not loaded nightly.)
 - After the migration is applied and merged: two good nights in a row, and one manual run with dry_run off and simulate_failure on to show a night marked failed.
 - Retention: tables keep every night; how many nights to keep is open.
 

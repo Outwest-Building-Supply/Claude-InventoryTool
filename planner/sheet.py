@@ -14,8 +14,8 @@ table that says which check runs where), and returns a SheetResult:
 
 What the builder does NOT do (open items, STATUS.md "Sheet builder"):
 - It does not work out order quantities. Lines come in from the caller.
-- It does not guess. Input data that is missing (a SmartView not loaded, its
-  columns not confirmed, the customer PO list not given) means the checks that
+- It does not guess. Input data that is missing (a SmartView not loaded or
+  empty, the customer PO list not given) means the checks that
   need it are not run, and every line they would cover is FLAGged "not
   checked" with the reason. Rows that are pending stay flagged.
 - It does not apply sales-history merges (history_merges.csv). Where 12-month
@@ -56,9 +56,10 @@ DATASETS = {
     'open_pos': ('SV 846 (Open PO Lines)', "{'po', 'yard', 'item', 'qty'}"),
     'open_sos': ('SV 847 (Open Sales Orders)', "{'so', 'yard', 'item', 'qty'}"),
     'open_transfers': ('SV 837 (open transfers)', "{'transfer', 'item', 'from', 'to', 'qty'}"),
-    'receipt_costs': ('SV 866 (Receipt Cost History)', 'any rows (no check reads them yet)'),
-    'sales_12m': ('12-month sales (SV 845 or an SV 894 column; not confirmed)',
-                  "{'yard', 'item', 'sold_12m'}"),
+    'receipt_costs': ('SV 866 (Receipt Cost History)',
+                      "{'yard', 'item', 'po', 'receipt', 'receipt_date', 'qty_received'} "
+                      '(no check reads them yet)'),
+    'sales_12m': ('SV 894 (Item by Yard Summary, Qty Sold 12M)', "{'yard', 'item', 'sold_12m'}"),
     'customer_po_lines': ("buyer-maintained customer PO list (error 4)",
                           "{'po', 'yard', 'item', 'qty'}"),
 }
@@ -67,22 +68,32 @@ DATASETS = {
 EMPTY_ALLOWED = ('customer_po_lines',)
 
 # How staging rows (bistrack_sv<ID>.data, keyed by BisTrack header) map to
-# datasets. None = the columns are not confirmed (Hugh), so the dataset is
-# missing unless the caller passes a confirmed map. Headers for 893 and 837
-# are the ones recorded in supabase/migrations/20261212000000_nightly_load.sql.
-# Keys ending in _code are BisTrack yard codes, read through yards.csv.
+# datasets. Headers for 893 and 837 are the ones recorded in
+# supabase/migrations/20261212000000_nightly_load.sql; 894, 846, 847 and 866
+# are the headers the live read-only probe returned (2026-12-15). SV 845 is
+# not loaded nightly, so 12-month sales come from 894's 'Qty Sold 12M'.
+# Keys ending in _code are BisTrack yard codes (yards.csv yard_code); the key
+# 'branch_id' is a BisTrack Branch ID (yards.csv branch_id). Never use the
+# 'Branch' name column as a yard. A map of None leaves the dataset missing.
 SV_COLUMNS = {
     893: (('setup', {'yard_code': 'Branch Code', 'item': 'Product Code', 'stocked': 'Stocked',
                      'min': 'StockLevelMin', 'max': 'StockLevelMax'}),),
     837: (('open_transfers', {'transfer': 'Transfer Number', 'item': 'Product Code',
                               'from_code': 'From Branch Code', 'to_code': 'To Branch Code',
                               'qty': 'Qty'}),),
-    894: (('stock', None), ('sales_12m', None)),
-    846: (('open_pos', None),),
-    847: (('open_sos', None),),
-    866: (('receipt_costs', None),),
+    894: (('stock', {'yard_code': 'Branch Code', 'item': 'Product Code', 'on_hand': 'On Hand',
+                     'allocated': 'Allocated'}),
+          ('sales_12m', {'yard_code': 'Branch Code', 'item': 'Product Code',
+                         'sold_12m': 'Qty Sold 12M'})),
+    846: (('open_pos', {'po': 'PO Number', 'branch_id': 'Branch ID', 'item': 'Product Code',
+                        'qty': 'Stock Qty Outstanding'}),),
+    847: (('open_sos', {'so': 'Order Number', 'branch_id': 'Branch ID', 'item': 'Product Code',
+                        'qty': 'Qty Outstanding'}),),
+    866: (('receipt_costs', {'yard_code': 'Branch Code', 'item': 'Product Code', 'po': 'PO Number',
+                             'receipt': 'Receipt Number', 'receipt_date': 'Receipt Date',
+                             'qty_received': 'Qty Received (Stock UOM)'}),),
 }
-_NUMERIC = ('on_hand', 'allocated', 'min', 'max', 'qty', 'sold_12m')
+_NUMERIC = ('on_hand', 'allocated', 'min', 'max', 'qty', 'sold_12m', 'qty_received')
 
 
 @dataclass
@@ -125,9 +136,9 @@ def inputs_from_staging(latest_good_night, staging, yards, column_maps=None):
     (migration 20261212000000 rule) and never falls back to an older night.
     staging: {smartview_id: rows of bistrack_sv<ID>} with night_id, row_num,
     data (a dict keyed by BisTrack header). Rows of other nights are ignored.
-    yards: rows of rules/yards.csv (yard_code -> yard).
+    yards: rows of rules/yards.csv (yard_code or branch_id -> yard).
     column_maps: optional {smartview_id: ((dataset, {key: header}), ...)} to
-    replace SV_COLUMNS once Hugh confirms a view's columns."""
+    replace SV_COLUMNS entries (for example if a view's headers change)."""
     maps = dict(SV_COLUMNS)
     maps.update(column_maps or {})
     if len(latest_good_night) != 1 or latest_good_night[0].get('status') != 'passed':
@@ -135,34 +146,54 @@ def inputs_from_staging(latest_good_night, staging, yards, column_maps=None):
                if not latest_good_night else 'latest_good_night did not return one passed night')
         return _finish_inputs({}, 'supabase', refusal=f'{why}; the planner refuses to run')
     night = latest_good_night[0]['id']
-    yard_by_code = {str(y['yard_code']): y['yard'] for y in yards if R.is_active(y)}
+    active = [y for y in yards if R.is_active(y)]
+    yard_by_code = {str(y['yard_code']).strip(): y['yard'] for y in active}
+    yard_by_branch = {_branch_key(y.get('branch_id')): y['yard'] for y in active
+                      if _branch_key(y.get('branch_id'))}
     datasets, notes, reasons = {}, [], {}
     for sv in sorted(maps):
         rows = sorted((r for r in (staging.get(sv) or []) if r.get('night_id') == night),
                       key=lambda r: r.get('row_num', 0))
         for dataset, columns in maps[sv]:
             if columns is None:
-                reasons[dataset] = f'SV {sv} columns not confirmed (Hugh)'
+                reasons[dataset] = f'SV {sv} has no column map'
                 continue
             if not rows:
                 datasets.setdefault(dataset, [])
                 continue
             out = datasets.setdefault(dataset, [])
             for r in rows:
-                rec = _map_row(r.get('data') or {}, columns, yard_by_code, sv, r.get('row_num'), notes)
+                rec = _map_row(r.get('data') or {}, columns, yard_by_code, yard_by_branch,
+                               sv, r.get('row_num'), notes)
                 if rec is not None:
                     out.append(rec)
     return _finish_inputs(datasets, f'supabase night {night}', notes, reasons=reasons)
 
 
-def _map_row(data, columns, yard_by_code, sv, row_num, notes):
+def _branch_key(value):
+    """BisTrack Branch ID as a lookup key: 6, '6', '6.0' and ' 6 ' all give '6'."""
+    text = '' if value is None else str(value).strip()
+    try:
+        n = float(text)
+    except ValueError:
+        return text
+    return str(int(n)) if n.is_integer() else text
+
+
+def _map_row(data, columns, yard_by_code, yard_by_branch, sv, row_num, notes):
     rec = {}
     for key, header in columns.items():
         if header not in data:
             notes.append(f'SV {sv} row {row_num}: no {header!r} column; row not used')
             return None
         value = data[header]
-        if key.endswith('_code'):
+        if key == 'branch_id':
+            yard = yard_by_branch.get(_branch_key(value))
+            if yard is None:
+                notes.append(f'SV {sv} row {row_num}: unknown branch id {value!r}; row not used')
+                return None
+            rec['yard'] = yard
+        elif key.endswith('_code'):
             yard = yard_by_code.get(str(value).strip())
             if yard is None:
                 notes.append(f'SV {sv} row {row_num}: unknown yard code {value!r}; row not used')

@@ -48,7 +48,7 @@ Open items found while wiring the checks into one draft (`planner/sheet.py`; det
 
 | Item | What is open |
 |---|---|
-| SmartView columns | Column names for SV 894 (on hand, allocated, 12-month sales), 846, 847 and 866, and which view supplies 12-month sales (845 is not in the nightly load). To confirm with the BisTrack admin. |
+| SmartView columns | Closed 2026-12-15: mapped from the live read-only probe headers. 894 `On Hand`, `Allocated`, `Qty Sold 12M` (12-month sales; 845 is not in the nightly load); 846 `Stock Qty Outstanding`, 847 `Qty Outstanding` (yard from `Branch ID`); 866 receipt number, date, PO and `Qty Received (Stock UOM)`. |
 | Missing data: flag or block | A check that cannot run because its data is missing flags its lines today. Decide whether it should block the draft. |
 | Vendor to minimum rule | A vendor can have several `vendor_minimums` rows (by category and yard); which row a line belongs to is not in the data. Lines carry the rule id; lines without one are flagged. |
 | Skip check | RULES.md 3.8 "not skipped or legacy" is not one of the 14 checks. Active `item_skips` rows covering a line are flagged only. |

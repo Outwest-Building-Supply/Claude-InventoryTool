@@ -353,7 +353,37 @@ class TestStagingLoader(unittest.TestCase):
                                                        'From Branch Code': '11', 'To Branch Code': '19',
                                                        'Qty': '4'}},
             ],
-            894: [{'night_id': 7, 'row_num': 1, 'data': {'Col A': '2310'}}],
+            894: [
+                {'night_id': 7, 'row_num': 1, 'data': {'Branch Code': '19', 'Branch': 'Test Yard',
+                                                       'Product Code': 'TEST-1', 'On Hand': '10',
+                                                       'Allocated': '2', 'Qty Sold 12M': '120'}},
+                {'night_id': 7, 'row_num': 2, 'data': {'Branch Code': '98', 'Branch': 'Test Yard',
+                                                       'Product Code': 'TEST-1', 'On Hand': '1',
+                                                       'Allocated': '0', 'Qty Sold 12M': '1'}},
+            ],
+            846: [
+                {'night_id': 7, 'row_num': 1, 'data': {'PO Number': 'PO-T1', 'PurchaseOrderID': '1',
+                                                       'Branch ID': '6', 'Branch': '19',
+                                                       'Product Code': 'TEST-1',
+                                                       'Stock Qty Outstanding': '5'}},
+                {'night_id': 7, 'row_num': 2, 'data': {'PO Number': 'PO-T2', 'PurchaseOrderID': '2',
+                                                       'Branch ID': '99', 'Branch': '19',
+                                                       'Product Code': 'TEST-1',
+                                                       'Stock Qty Outstanding': '5'}},
+            ],
+            847: [
+                {'night_id': 7, 'row_num': 1, 'data': {'Order Number': 'SO-T1', 'Branch ID': 1.0,
+                                                       'Branch': 'Test Yard', 'Product Code': 'TEST-2',
+                                                       'Qty Outstanding': '3'}},
+            ],
+            866: [
+                {'night_id': 7, 'row_num': 1, 'data': {'Receipt Date': '2026-12-01', 'Branch Code': '18',
+                                                       'Product Code': 'TEST-1', 'Supplier Code': 'SUP-T',
+                                                       'PO Number': 'PO-T0', 'Receipt Number': 'R-T1',
+                                                       'Qty Received (Stock UOM)': '7', 'Stock UOM': 'EA',
+                                                       'Cost per Stock Unit': '1',
+                                                       'Landed Cost per Stock Unit': '1'}},
+            ],
         }
 
     def test_no_good_night_refuses(self):
@@ -364,7 +394,7 @@ class TestStagingLoader(unittest.TestCase):
         self.assertIsNone(result.draft)
         self.assertEqual(result.checks_run, [])
 
-    def test_maps_known_views_and_leaves_unconfirmed_missing(self):
+    def test_maps_all_five_views(self):
         inputs = S.inputs_from_staging(self.night, self.staging(), self.yards)
         self.assertEqual(inputs.refusal, '')
         self.assertEqual(inputs.datasets['setup'],
@@ -372,23 +402,58 @@ class TestStagingLoader(unittest.TestCase):
         self.assertEqual(inputs.datasets['open_transfers'],
                          [{'transfer': 'X-9', 'item': '2310', 'from': 'Glenwood Springs',
                            'to': 'Grand Junction', 'qty': 4}])
-        for name in ('stock', 'sales_12m', 'open_pos', 'open_sos', 'receipt_costs'):
-            self.assertNotIn(name, inputs.datasets)
-        self.assertIn('not confirmed', inputs.missing['stock'])
-        self.assertTrue(any("unknown yard code '99'" in n for n in inputs.notes))
+        self.assertEqual(inputs.datasets['stock'],
+                         [{'yard': 'Grand Junction', 'item': 'TEST-1', 'on_hand': 10, 'allocated': 2}])
+        self.assertEqual(inputs.datasets['sales_12m'],
+                         [{'yard': 'Grand Junction', 'item': 'TEST-1', 'sold_12m': 120}])
+        self.assertEqual(inputs.datasets['receipt_costs'],
+                         [{'yard': 'Montrose', 'item': 'TEST-1', 'po': 'PO-T0', 'receipt': 'R-T1',
+                           'receipt_date': '2026-12-01', 'qty_received': 7}])
+        for name in ('setup', 'open_transfers', 'stock', 'sales_12m', 'open_pos', 'open_sos',
+                     'receipt_costs'):
+            self.assertNotIn(name, inputs.missing)
+        self.assertFalse(any('not confirmed' in why for why in inputs.missing.values()))
 
-    def test_confirmed_column_map_loads_894(self):
-        maps = {894: (('stock', {'yard_code': 'Branch', 'item': 'Code', 'on_hand': 'OH',
+    def test_846_847_branch_id_maps_to_yard(self):
+        inputs = S.inputs_from_staging(self.night, self.staging(), self.yards)
+        # Branch ID 6 is Grand Junction; the 'Branch' column ('19') is never read as a yard code.
+        self.assertEqual(inputs.datasets['open_pos'],
+                         [{'po': 'PO-T1', 'yard': 'Grand Junction', 'item': 'TEST-1', 'qty': 5}])
+        # Branch ID 1.0 (a float) is Glenwood Springs.
+        self.assertEqual(inputs.datasets['open_sos'],
+                         [{'so': 'SO-T1', 'yard': 'Glenwood Springs', 'item': 'TEST-2', 'qty': 3}])
+
+    def test_branch_id_text_forms(self):
+        for value in ('8', ' 8 ', '8.0', 8, 8.0):
+            self.assertEqual(S._branch_key(value), '8', value)
+
+    def test_unknown_branch_id_skipped_with_note(self):
+        inputs = S.inputs_from_staging(self.night, self.staging(), self.yards)
+        self.assertTrue(any(n.startswith('SV 846 row 2') and "unknown branch id '99'" in n
+                            for n in inputs.notes), inputs.notes)
+        self.assertNotIn('PO-T2', [r['po'] for r in inputs.datasets['open_pos']])
+
+    def test_unknown_branch_code_skipped_with_note(self):
+        inputs = S.inputs_from_staging(self.night, self.staging(), self.yards)
+        self.assertTrue(any("SV 893 row 1: unknown yard code '99'" in n for n in inputs.notes))
+        self.assertTrue(any("SV 894 row 2: unknown yard code '98'" in n for n in inputs.notes))
+        self.assertEqual(len(inputs.datasets['stock']), 1)
+
+    def test_column_map_override_replaces_default(self):
+        maps = {894: (('stock', {'yard_code': 'BC', 'item': 'Code', 'on_hand': 'OH',
                                  'allocated': 'Alloc'}), ('sales_12m', None))}
         staging = self.staging()
         staging[894] = [{'night_id': 7, 'row_num': 1,
-                         'data': {'Branch': '19', 'Code': '2310', 'OH': '10', 'Alloc': '0'}}]
+                         'data': {'BC': '19', 'Code': 'TEST-1', 'OH': '10', 'Alloc': '0'}}]
         inputs = S.inputs_from_staging(self.night, staging, self.yards, column_maps=maps)
         self.assertEqual(inputs.datasets['stock'],
-                         [{'yard': 'Grand Junction', 'item': '2310', 'on_hand': 10, 'allocated': 0}])
+                         [{'yard': 'Grand Junction', 'item': 'TEST-1', 'on_hand': 10, 'allocated': 0}])
+        self.assertIn('no column map', inputs.missing['sales_12m'])
 
     def test_staging_sheet_flags_missing_stock(self):
-        inputs = S.inputs_from_staging(self.night, self.staging(), self.yards)
+        staging = self.staging()
+        del staging[894]
+        inputs = S.inputs_from_staging(self.night, staging, self.yards)
         result = S.build_sheet(S.sheet_from_dict(fixture('vendor_order_gj')['sheet']), inputs, fake_rules())
         self.assertIn('free_stock', result.checks_not_run)
         self.assertTrue(any(m.startswith('free_stock: not checked') for m in review_of(result, '2310')))

@@ -79,6 +79,6 @@ What exists today:
 
 Planned:
 
-- The sheet builder's open items (confirmed SmartView columns, suggested quantities; see `STATUS.md`). The scheduled pull (Session 3) and nightly load (Session 4) workflows are built.
+- The sheet builder's open items (suggested quantities; see `STATUS.md`). SmartView columns are mapped from the live read-only probe headers (2026-12-15). The scheduled pull (Session 3) and nightly load (Session 4) workflows are built.
 
 See `STATUS.md` for where the project stands and `HUB_SETUP_LOG.md` for how the accounts were set up.
