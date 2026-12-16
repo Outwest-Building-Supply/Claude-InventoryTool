@@ -1,0 +1,1384 @@
+{
+ "_about": "Made-up test data for tests/test_order_sheets*.py. Real product codes so the rules tables apply; every quantity, cost, PO number and description is invented. No customers, no prices from any real order.",
+ "run_date": "2026-12-15",
+ "source": "fixture order_sheets weekly",
+ "datasets": {
+  "stock": [
+   {
+    "yard": "Glenwood Springs",
+    "item": "B41210",
+    "on_hand": 150,
+    "allocated": 10
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "B43410",
+    "on_hand": 40,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "CS1145",
+    "on_hand": 5,
+    "allocated": 1
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "D100",
+    "on_hand": 0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "3M90",
+    "on_hand": 2,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "1506",
+    "on_hand": 1,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "CBE38",
+    "on_hand": 100,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DX24",
+    "on_hand": 300,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DX24",
+    "on_hand": 10,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DXL216",
+    "on_hand": 400,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DXL216",
+    "on_hand": 0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DX216",
+    "on_hand": 1800,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DX216",
+    "on_hand": 0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSP",
+    "on_hand": 120,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSP",
+    "on_hand": 20,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTDM9",
+    "on_hand": 30,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTDM9",
+    "on_hand": 2,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "362S162-43-16",
+    "on_hand": 200,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "362S162-43-16",
+    "on_hand": 5,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "2110",
+    "on_hand": 34.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "2310",
+    "on_hand": 1000,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "3260",
+    "on_hand": 49.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "86684",
+    "on_hand": 47.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "86785",
+    "on_hand": 27.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DXL26",
+    "on_hand": 90.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "B7700",
+    "on_hand": 1210.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DF",
+    "on_hand": 710.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTF",
+    "on_hand": 44.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTFS",
+    "on_hand": 135.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTGM",
+    "on_hand": 1300.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTM48",
+    "on_hand": 49.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTQP",
+    "on_hand": 195.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSB",
+    "on_hand": 100.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSPA",
+    "on_hand": 95.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSPF",
+    "on_hand": 365.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "QSM-Corefill",
+    "on_hand": 690.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "EPS124",
+    "on_hand": 2810.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W2",
+    "on_hand": 5160.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W3",
+    "on_hand": 1790.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W1212",
+    "on_hand": 2310.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W1212C",
+    "on_hand": 185.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "LSF25",
+    "on_hand": 1610.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W1",
+    "on_hand": 14810.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "U1339",
+    "on_hand": 320.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "K1242",
+    "on_hand": 48.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "BET197",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "EZCS12-12-15",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "EZCS2-12-12",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "EZCS4-12-12",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "WA14-14",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "56099",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "3701",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DXL24",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "F250P148NGX",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "F250P348NGX",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "Handi-C",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "THMSTH248",
+    "on_hand": 10.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "3M90",
+    "on_hand": 34.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "1506",
+    "on_hand": 14.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "CS1145",
+    "on_hand": 14.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "CBE38",
+    "on_hand": 490.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "W2",
+    "on_hand": 30.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "W3",
+    "on_hand": 25.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTDM9",
+    "on_hand": 18.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTFS",
+    "on_hand": 64.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTGM",
+    "on_hand": 110.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTM48",
+    "on_hand": 16.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTQP",
+    "on_hand": 91.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTSP",
+    "on_hand": 118.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTSPA",
+    "on_hand": 37.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTSPF",
+    "on_hand": 64.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "B41210",
+    "on_hand": 19.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "B43410",
+    "on_hand": 15.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "B7700",
+    "on_hand": 595.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "EZCS12-12-15",
+    "on_hand": 70.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "EZCS2-12-12",
+    "on_hand": 190.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "EZCS4-12-12",
+    "on_hand": 250.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "U1339",
+    "on_hand": 110.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "W1212",
+    "on_hand": 1010.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "WA14-14",
+    "on_hand": 90.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Montrose",
+    "item": "DF",
+    "on_hand": 136.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "CBE38",
+    "on_hand": 41.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "W1212",
+    "on_hand": 301.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DXL26",
+    "on_hand": 50.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "3260",
+    "on_hand": 13.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTDM9",
+    "on_hand": 20.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTF",
+    "on_hand": 36.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTFS",
+    "on_hand": 27.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTGM",
+    "on_hand": 184.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTM48",
+    "on_hand": 17.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTQP",
+    "on_hand": 20.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSB",
+    "on_hand": 48.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSPA",
+    "on_hand": 24.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSPF",
+    "on_hand": 57.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "CBE38",
+    "on_hand": 190.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "3M90",
+    "on_hand": 34.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "2110",
+    "on_hand": 12.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTFS",
+    "on_hand": 30.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTGM",
+    "on_hand": 143.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTM48",
+    "on_hand": 14.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTQP",
+    "on_hand": 13.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTSB",
+    "on_hand": 52.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTSP",
+    "on_hand": 122.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTSPA",
+    "on_hand": 14.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTSPF",
+    "on_hand": 29.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Eagle",
+    "item": "W1212C",
+    "on_hand": 210.0,
+    "allocated": 0
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "W3",
+    "on_hand": 2010.0,
+    "allocated": 0
+   }
+  ],
+  "setup": [
+   {
+    "yard": "Glenwood Springs",
+    "item": "3M90",
+    "stocked": "Y",
+    "min": 6,
+    "max": 12
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DX24",
+    "stocked": "Y",
+    "min": 340,
+    "max": 440
+   },
+   {
+    "yard": "Eagle",
+    "item": "DX24",
+    "stocked": "Y",
+    "min": 18,
+    "max": 40
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DXL216",
+    "stocked": "Y",
+    "min": 120,
+    "max": 180
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DXL216",
+    "stocked": "Y",
+    "min": 22,
+    "max": 120
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DX216",
+    "stocked": "Y",
+    "min": 1500,
+    "max": 1920
+   },
+   {
+    "yard": "Eagle",
+    "item": "DX216",
+    "stocked": "Y",
+    "min": 60,
+    "max": 120
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSP",
+    "stocked": "Y",
+    "min": 135,
+    "max": 378
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSP",
+    "stocked": "Y",
+    "min": 31,
+    "max": 48
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTDM9",
+    "stocked": "Y",
+    "min": 14,
+    "max": 40
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTDM9",
+    "stocked": "Y",
+    "min": 5,
+    "max": 6
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "362S162-43-16",
+    "stocked": "Y",
+    "min": 10,
+    "max": 20
+   }
+  ],
+  "sales_12m": [
+   {
+    "yard": "Glenwood Springs",
+    "item": "B41210",
+    "sold_12m": 900
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "B43410",
+    "sold_12m": 500
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "CS1145",
+    "sold_12m": 120
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "D100",
+    "sold_12m": 30
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "3M90",
+    "sold_12m": 40
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "1506",
+    "sold_12m": 25
+   },
+   {
+    "yard": "Eagle",
+    "item": "CBE38",
+    "sold_12m": 2000
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DX24",
+    "sold_12m": 3000
+   },
+   {
+    "yard": "Eagle",
+    "item": "DX24",
+    "sold_12m": 200
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DXL216",
+    "sold_12m": 1500
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DXL216",
+    "sold_12m": 300
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DX216",
+    "sold_12m": 9000
+   },
+   {
+    "yard": "Eagle",
+    "item": "DX216",
+    "sold_12m": 400
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSP",
+    "sold_12m": 2400
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSP",
+    "sold_12m": 400
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTDM9",
+    "sold_12m": 200
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTDM9",
+    "sold_12m": 40
+   },
+   {
+    "yard": "Montrose",
+    "item": "362S162-43-16",
+    "sold_12m": 300
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "362S162-43-16",
+    "sold_12m": 120
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "2110",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "2310",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "3260",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "86684",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "86785",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DXL26",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "B7700",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DF",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTF",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTFS",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTGM",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTM48",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTQP",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSB",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSPA",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DVTSPF",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "QSM-Corefill",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "EPS124",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W2",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W3",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W1212",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W1212C",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "LSF25",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "W1",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "U1339",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "K1242",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "BET197",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "EZCS12-12-15",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "EZCS2-12-12",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "EZCS4-12-12",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "WA14-14",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "56099",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "3701",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "DXL24",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "F250P148NGX",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "F250P348NGX",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "Handi-C",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "THMSTH248",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "3M90",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "1506",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "CS1145",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "CBE38",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "W2",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "W3",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTDM9",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTFS",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTGM",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTM48",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTQP",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTSP",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTSPA",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DVTSPF",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "B41210",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "B43410",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "B7700",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "EZCS12-12-15",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "EZCS2-12-12",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "EZCS4-12-12",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "U1339",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "W1212",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "WA14-14",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Montrose",
+    "item": "DF",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "CBE38",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "W1212",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DXL26",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "3260",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTDM9",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTF",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTFS",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTGM",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTM48",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTQP",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSB",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSPA",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "DVTSPF",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Grand Junction",
+    "item": "CBE38",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "3M90",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "2110",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTFS",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTGM",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTM48",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTQP",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTSB",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTSP",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTSPA",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "DVTSPF",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Eagle",
+    "item": "W1212C",
+    "sold_12m": 100
+   },
+   {
+    "yard": "Glenwood Springs",
+    "item": "W3",
+    "sold_12m": 100
+   }
+  ],
+  "open_pos": [
+   {
+    "po": "P-1",
+    "yard": "Glenwood Springs",
+    "item": "B41210",
+    "qty": 20
+   }
+  ],
+  "open_sos": [],
+  "open_transfers": [
+   {
+    "transfer": "X-1",
+    "item": "CS1145",
+    "from": "Grand Junction",
+    "to": "Glenwood Springs",
+    "qty": 2
+   }
+  ],
+  "receipt_costs": [
+   {
+    "yard": "Glenwood Springs",
+    "item": "B41210",
+    "po": "P-0",
+    "receipt": "R-1",
+    "receipt_date": "2026-11-01",
+    "qty_received": 10
+   }
+  ],
+  "customer_po_lines": []
+ },
+ "items": {
+  "B41210": {
+   "description": "test joint compound",
+   "vendor": "TEST VENDOR A",
+   "category": "jt",
+   "unit_cost": 10,
+   "abc": "A"
+  },
+  "B43410": {
+   "description": "test masking item",
+   "vendor": "WESTERN PACIFIC",
+   "category": "mask",
+   "unit_cost": 4,
+   "abc": "B"
+  },
+  "CS1145": {
+   "description": "test screw",
+   "vendor": "TEST VENDOR B",
+   "category": "fast",
+   "unit_cost": 30,
+   "abc": "B"
+  },
+  "D100": {
+   "description": "test fastener",
+   "vendor": "TEST VENDOR C",
+   "category": "fast",
+   "unit_cost": 2,
+   "abc": "C"
+  },
+  "3M90": {
+   "description": "test spray adhesive",
+   "vendor": "TEST VENDOR C",
+   "category": "seal",
+   "unit_cost": 9
+  },
+  "CBE38": {
+   "description": "test fastener",
+   "vendor": "PRIME SOURCE",
+   "category": "fast",
+   "unit_cost": 1
+  },
+  "DX24": {
+   "description": "test grid tee",
+   "vendor": "TEST GRID VENDOR",
+   "category": "hub",
+   "hub_group": "grid",
+   "unit_cost": 3
+  },
+  "DXL216": {
+   "description": "test grid main",
+   "vendor": "TEST GRID VENDOR",
+   "category": "hub",
+   "hub_group": "grid",
+   "unit_cost": 5
+  },
+  "DVTSP": {
+   "description": "test stucco pail",
+   "vendor": "TEST STUCCO VENDOR",
+   "category": "stucco",
+   "unit_cost": 20
+  },
+  "DVTDM9": {
+   "description": "test stucco mesh",
+   "vendor": "TEST STUCCO VENDOR",
+   "category": "stucco",
+   "unit_cost": 15
+  },
+  "DX216": {
+   "description": "test grid tee 2",
+   "vendor": "TEST GRID VENDOR",
+   "category": "hub",
+   "hub_group": "grid",
+   "unit_cost": 2
+  },
+  "362S162-43-16": {
+   "description": "test steel stud",
+   "vendor": "TEST STEEL VENDOR",
+   "category": "steel",
+   "unit_cost": 12
+  }
+ }
+}

@@ -1,0 +1,921 @@
+"""Weekly buyer order sheets: choose the lines, route them, check them.
+
+build_order_sheets(inputs, items, run_date, rules) is pure: it reads only its
+arguments (no clock, network, Supabase or BisTrack) and returns OrderSheets,
+one BuyerSheet per buyer plus the hub sheet and the colorist sheet, in the
+layout of original/gen.py. render_tabs() turns a sheet into tab rows and
+write_sheets() writes one .xlsx per sheet (planner/xlsx.py, stdlib only).
+Nothing here makes drafts.json, an email draft or sends anything.
+
+1. Lines (which (yard, item) goes on a sheet). Every (yard, item) in the
+   stock data (SV 894) or with an active minmax_overrides row is a
+   candidate. planner/suggest.py decides the number:
+   - a suggested quantity above 0: an order / transfer line;
+   - no number (needs_decision, needs_data, not_built), for an item that has
+     an active min/max override: a "Check before ordering" line with the
+     reason;
+   - 0 because the sender has no spare while the yard is at or below min: a
+     "Check before ordering" line;
+   - 0 otherwise (above min, 0/0, skip): not on the sheet (counted);
+   - a one-time hold: not on the sheet until its date (counted).
+   Items with NO active override get no number: RULES.md 1.6 / 9.1 say
+   min/max comes from the planner (and the overrides), not BisTrack, until
+   Hugh's all-yards load is confirmed; the planner formula (planner.html /
+   calc.js) is not rebuilt. They appear only as "Check before ordering"
+   lines, and only when SV 893 shows the item stocked and the yard's
+   position at or below BisTrack's min (review_bistrack_below_min=True):
+   BisTrack's numbers are named in the reason and never used for a
+   quantity, a Min/Max column or a total.
+
+2. Routing (who gets the line), from the rules tables in gen.py's order:
+   - hub_items.csv: code rows beat category rows (match on the item's
+     gen.py category or hub group); rows that point different ways are a
+     conflict (rule 11): the line goes to the Unrouted review file.
+     hub_buys_for_network / transfer_source: the hub yard orders it, the
+     other yards get a transfer from the hub (gen.py:317-335, 342-346,
+     379-388). Steel from a transfer source only when the source has 10+
+     over its max, else a normal order (gen.py:320-321).
+     pass_through (single-market Dryvit): the yard orders it on its
+     colorist tab (RULES.md 7.4; email_routing ER0100, ER0101).
+     rides_hub_order (STI into Eagle, 58SB12 into GJ): on the hub buyer's
+     tab under "Check before ordering" (the hub order does not add the
+     spokes yet, RULES.md 7.9 not built).
+     direct_ship_not_hub (Durango insulation): the hub sheet, Kaleo's JM half
+     truck tab (gen.py:338-341, HB0062).
+   - Stucco / plaster: the colorist sheet, tab "<Yard> - Colorists"
+     (gen.py:326-336; RULES.md 6.7; ER0075). Plaster Weld / Weld Crete at
+     Glenwood: Edwin (gen.py:327-329, HB0025-HB0029).
+   - Hub category (ACT, grid, insulation): the hub sheet at the hub; the
+     other yards' transfers go to the yard's "xfer" buyer, and Glenwood's
+     to the hub sheet tab "Glenwood - Hugh + Kaleo" (gen.py:342-346,
+     373-377; ER0011, ER0071, ER0072).
+   - Everything else: email_routing.csv yard_order_sheet rows, item rows
+     first, then vendor rows (supplier name contains the vendor text), then
+     the category (gen.py:389-396). Rows with "from YYYY-MM-DD" apply from
+     that date. Two rows that name different buyers: conflict, Unrouted.
+   - No item details (category, vendor): Unrouted (never guessed).
+
+3. Checks: build_sheet(..., suggest=True) runs on each section: the hub
+   sheet as one HUB sheet (hub_yard Grand Junction), other sheets as a
+   vendor_order section (PO lines) and a transfer section. The draft line's
+   qty is the suggested quantity (checked as if ordered). A BLOCK anywhere in
+   a section stops that section: all its lines move to "Check before
+   ordering" with the block, and nothing in it counts in the totals. Check
+   lines are checked too (qty 0, review only): their blocks are shown as
+   flags. The hub sheet also carries a "GJ hub min/max" tab with every agreed
+   GJ hub default (error 11, check_gj_hub_minmax).
+
+The buyer's columns (Order / Send / Ordered / Sent) are always blank.
+"""
+import copy
+import json
+import os
+import re
+from dataclasses import dataclass, field
+
+from . import checks as C
+from . import rules as R
+from . import sheet as S
+from .suggest import suggest
+
+# Sheet keys that are not a person.
+HUB_SHEET = 'Hub'
+COLORISTS = 'Colorists'
+UNROUTED = 'Unrouted'
+
+GJ = 'Grand Junction'
+CATEGORIES = ('board', 'steel', 'trim', 'jt', 'fast', 'mask', 'seal', 'arch', 'tools', 'other',
+              'stucco', 'hub')   # gen.py cat()
+SELLER = {'A': 'Top', 'B': 'Regular', 'C': 'Slow'}   # gen.py:67
+NOSUP = {'TO BE DETERMINED', 'UNKNOWN', 'MISC', ''}   # gen.py:51
+NO_SUPPLIER = 'No supplier set in BisTrack'
+STEEL_OVERAGE_MIN = 10   # gen.py:320
+
+PO_HEADER = ['Item', 'Description', 'Seller', 'On hand', 'On order', 'Min', 'Max', 'Days left',
+             'Suggested', 'Order', 'Pack', 'Note', 'Flag / reason', 'Line $', 'Ordered']
+XFER_HEADER = ['Item', 'Description', 'Seller', 'Yard on hand', 'Yard on order', 'Yard min',
+               'Yard max', 'Days left', 'Suggested', 'Send', 'Hub on hand', 'Note',
+               'Flag / reason', 'Line $', 'Sent']
+WIDTHS = [16, 46, 9, 9, 9, 8, 8, 9, 10, 8, 7, 34, 60, 10, 9]
+HUB_MINMAX_HEADER = ['Item', 'Min', 'Max', 'Rule', 'Shown on tab', 'Flag / reason']
+
+
+# ---------------------------------------------------------------------------
+# Shapes
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Route:
+    sheet: str                 # a person, HUB_SHEET, COLORISTS or UNROUTED
+    tab: str
+    kind: str                  # 'po' or 'transfer'
+    from_yard: str = ''
+    rule_ids: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+    review: str = ''           # set: Check before ordering, with this reason
+
+
+@dataclass
+class OrderLine:
+    yard: str
+    item: str
+    route: Route
+    description: str = ''
+    vendor: str = ''           # band title (gen.py vendor())
+    raw_vendor: str = ''
+    category: str = ''         # gen.py category key
+    line_category: str = ''    # what the checks match: hub group for hub items
+    seller: str = ''
+    unit_cost: float = None
+    vendor_rule: str = ''
+    suggestion: dict = None
+    suggested: float = None
+    check_reasons: list = field(default_factory=list)   # set: Check before ordering
+    review: list = field(default_factory=list)          # flags from build_sheet
+    on_hand: float = None
+    on_order: float = None
+    min: float = None
+    max: float = None
+    days_left: object = ''
+    pack: float = None
+    hub_on_hand: float = None
+
+    @property
+    def kind(self):
+        return self.route.kind
+
+    @property
+    def in_check(self):
+        return bool(self.check_reasons)
+
+    @property
+    def line_amount(self):
+        if self.in_check or self.suggested is None or self.unit_cost is None:
+            return None
+        return round(self.suggested * self.unit_cost, 2)
+
+
+@dataclass
+class Tab:
+    name: str
+    yard: str
+    po: dict = field(default_factory=dict)      # vendor -> [OrderLine]
+    xfer: dict = field(default_factory=dict)    # from yard -> [OrderLine]
+    check: list = field(default_factory=list)
+
+
+@dataclass
+class BuyerSheet:
+    key: str
+    who: str
+    file_base: str
+    tabs: list = field(default_factory=list)
+    review: list = field(default_factory=list)     # sheet-level flags
+    blocks: list = field(default_factory=list)     # every block, per section
+    sections: list = field(default_factory=list)   # [{'section', 'checks_run', 'checks_not_run', 'blocked'}]
+    hub_minmax: list = field(default_factory=list)  # hub sheet: GJ hub min/max rows
+    short: dict = field(default_factory=dict)       # yard -> short name (yards.csv)
+
+    def lines(self):
+        for t in self.tabs:
+            for ls in t.po.values():
+                yield from ls
+            for ls in t.xfer.values():
+                yield from ls
+            yield from t.check
+
+
+@dataclass
+class OrderSheets:
+    run_date: str
+    source: str
+    refusal: str = ''
+    sheets: list = field(default_factory=list)
+    counts: dict = field(default_factory=dict)     # why candidates are not on a sheet
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+def vendor_name(s):
+    """gen.py:52-54: blank / placeholder suppliers read 'No supplier set in BisTrack'."""
+    s = (s or '').strip()
+    return NO_SUPPLIER if s.upper() in NOSUP else s.title().replace('  ', ' ')
+
+
+def days_left(on_hand, sold_12m):
+    """gen.py:68-71 with the weekly pace from 12-month sales (sold_12m / 52)."""
+    if sold_12m is None:
+        return ''
+    oh = on_hand or 0
+    dw = sold_12m / 52
+    if dw <= 0:
+        return 0 if oh <= 0 else '-'
+    return int(round(oh / (dw / 7)))
+
+
+def _condition_applies(condition, run_date):
+    m = re.search(r'\bfrom (\d{4}-\d{2}-\d{2})', condition or '')
+    return not m or run_date >= m.group(1)
+
+
+def _people(rules):
+    return {p['person'] for p in rules.get('people', []) if R.is_active(p)}
+
+
+def _active_overrides(rules):
+    return C._active_by_key(rules.get('minmax_overrides', []))
+
+
+def _merge_partners(rules):
+    out = {}
+    for m in rules.get('history_merges', []):
+        if R.is_active(m):
+            out.setdefault(m['item'], set()).add(m['history_from_item'])
+            out.setdefault(m['history_from_item'], set()).add(m['item'])
+    return out
+
+
+class _Data:
+    """Datasets indexed by item, so suggest() and build_sheet() see only the
+    rows for the items they work on (the answer does not change: both read
+    rows by item)."""
+
+    def __init__(self, inputs, rules):
+        self.inputs = inputs
+        self.by_item = {}
+        for name, rows in inputs.datasets.items():
+            idx = {}
+            for r in rows:
+                idx.setdefault(r.get('item'), []).append(r)
+            self.by_item[name] = idx
+        self.partners = _merge_partners(rules)
+
+    def _items(self, items):
+        out = set(items)
+        for it in items:
+            out |= self.partners.get(it, set())
+        return out
+
+    def narrow(self, items):
+        want = sorted(self._items(items))
+        return {name: [r for it in want for r in idx.get(it, [])]
+                for name, idx in self.by_item.items()}
+
+    def inputs_for(self, items):
+        return S.SheetInputs(self.narrow(items), dict(self.inputs.missing), self.inputs.source,
+                             '', list(self.inputs.notes))
+
+    def row(self, name, yard, item):
+        return next((r for r in self.by_item.get(name, {}).get(item, []) if r.get('yard') == yard),
+                    None)
+
+
+# ---------------------------------------------------------------------------
+# Routing
+# ---------------------------------------------------------------------------
+
+def _yard_buyer(rules, yard, item, vendor, category, run_date):
+    """(person or None, rule_ids, problem). email_routing yard_order_sheet rows:
+    item rows, then vendor rows, then category (gen.py:389-393)."""
+    rows = [r for r in rules.get('email_routing', [])
+            if R.is_active(r) and r.get('message_type') == 'yard_order_sheet'
+            and r.get('yard') == yard and _condition_applies(r.get('condition'), run_date)]
+    up = (vendor or '').upper()
+
+    def item_hit(r):
+        return any(p.strip() == f'item:{item}' for p in r['category_or_vendor'].split(';'))
+
+    def vendor_hit(r):
+        v = r['category_or_vendor']
+        return v.startswith('vendor:') and bool(up) and v[len('vendor:'):].strip().upper() in up
+
+    levels = (('item', [r for r in rows if item_hit(r)]),
+              ('vendor', [r for r in rows if vendor_hit(r)]),
+              ('category', [r for r in rows if category and r['category_or_vendor'] == category]))
+    for level, found in levels:
+        if not found:
+            continue
+        ids = sorted(r['rule_id'] for r in found)
+        people = sorted({r['to_people'] for r in found})
+        if len(people) > 1 or ';' in people[0]:
+            return None, ids, (f'email_routing {level} rows {", ".join(ids)} name different buyers '
+                               f'({" / ".join(people)}) for {yard}; not picked (rule 11)')
+        return people[0], ids, ''
+    return None, [], (f'no yard_order_sheet buyer in email_routing for {yard} '
+                      f'{category or "(no category)"}')
+
+
+def _hub_rows(rules, item, keys, yard):
+    """(level, rows): active hub_items rows that cover the item and are about
+    this yard. Code rows beat category rows."""
+    def relevant(r):
+        hub, spokes = r.get('hub_yard', ''), R.split_list(r.get('spoke_yards'))
+        if yard == hub:
+            return True
+        if spokes:
+            return yard in spokes
+        if not hub:
+            return True
+        return r.get('hub_role') == 'transfer_source'   # a source supplies any other yard
+
+    active = [r for r in rules.get('hub_items', []) if R.is_active(r)]
+    code = [r for r in active if r.get('match_type') in ('code', 'code_regex')
+            and R.item_matches(r, item) and relevant(r)]
+    if code:
+        return 'code', sorted(code, key=lambda r: r['rule_id'])
+    cat = [r for r in active if r.get('match_type') == 'category' and relevant(r)
+           and {c.strip().lower() for c in r.get('category', '').split(';') if c.strip()} & keys]
+    return ('category', sorted(cat, key=lambda r: r['rule_id'])) if cat else ('', [])
+
+
+def _effect(row, yard):
+    role, hub = row.get('hub_role', ''), row.get('hub_yard', '')
+    if role == 'not_hub' or role in ('stocked_at_one_yard', 'stocked_at_yard'):
+        return ('normal', '')
+    if role == 'direct_ship_not_hub':
+        return ('direct', '')
+    if role in ('hub_buys_for_network', 'transfer_source'):
+        return ('hub_po', hub) if yard == hub else ('transfer', hub)
+    if role == 'pass_through':
+        return ('normal', '') if yard == hub else ('pass_through', hub)
+    if role == 'rides_hub_order':
+        return ('hub_po', hub) if yard == hub else ('rides', hub)
+    return ('unknown:' + role, hub)
+
+
+def _is_stucco(d, rows):
+    text = ' '.join([d.get('category') or '', d.get('hub_group') or '']
+                    + [r.get('category', '') for r in rows]).lower()
+    return (d.get('category') == 'stucco' or 'stucco' in text or 'plaster' in text
+            or 'dryvit' in text)
+
+
+def _is_insulation(d, rows):
+    text = ' '.join([d.get('hub_group') or ''] + [r.get('category', '') for r in rows]).lower()
+    return 'insulation' in text
+
+
+class _Router:
+    def __init__(self, rules, yards, run_date, data, overrides):
+        self.rules, self.yards, self.run_date = rules, yards, run_date
+        self.data, self.overrides = data, overrides
+        self.people = _people(rules)
+
+    def short(self, yard):
+        return self.yards.get(yard, yard)
+
+    def unrouted(self, yard, kind, reason, ids=(), from_yard=''):
+        return Route(UNROUTED, f'{self.short(yard)} - unrouted', kind, from_yard, list(ids), [],
+                     reason)
+
+    def po(self, yard, item, d, ids=(), notes=()):
+        """A normal PO at the yard (gen.py:389-396; stucco gen.py:333-335)."""
+        ids, notes = list(ids), list(notes)
+        cat = d.get('category') or ''
+        if not cat:
+            return self.unrouted(yard, 'po', f'no item details (category) for {item}: the buyer '
+                                 'cannot be chosen (gen.py cat()); add the item to the items input', ids)
+        if cat not in CATEGORIES:
+            return self.unrouted(yard, 'po', f'category {cat!r} is not one of gen.py cat() keys', ids)
+        if cat == 'stucco':
+            return Route(COLORISTS, f'{self.short(yard)} - Colorists', 'po', '', ids,
+                         notes + ['stucco/plaster: colorist sheet (gen.py:333-335, ER0075)'])
+        if cat == 'hub':
+            return self.unrouted(yard, 'po', f'hub item (group {d.get("hub_group") or "?"}) with no '
+                                 f'hub_items row for {yard}', ids)
+        buyer, bids, problem = _yard_buyer(self.rules, yard, item, d.get('vendor'), cat, self.run_date)
+        if not buyer:
+            return self.unrouted(yard, 'po', problem, ids + bids)
+        return Route(buyer, f'{self.short(yard)} - {buyer}', 'po', '', ids + bids, notes)
+
+    def transfer(self, yard, item, d, hub, rows, ids):
+        """A transfer from hub into yard (gen.py:288-306, 311, 324, 331, 342-346, 382, 387)."""
+        frm = self.short(hub)
+        notes = [f'transfer from {frm} ({", ".join(ids)})']
+        if _is_stucco(d, rows):
+            return Route(COLORISTS, f'{self.short(yard)} - Colorists', 'transfer', hub, ids,
+                         notes + ['stucco/plaster: colorist sheet (gen.py:331, 334)'])
+        cat = d.get('category') or ''
+        if not cat:
+            return self.unrouted(yard, 'transfer', f'no item details (category) for {item}: the '
+                                 'receiving buyer cannot be chosen', ids, hub)
+        key = 'xfer' if cat == 'hub' else cat
+        buyer, bids, problem = _yard_buyer(self.rules, yard, item, d.get('vendor'), key, self.run_date)
+        if not buyer and key != 'xfer':
+            buyer, bids, problem = _yard_buyer(self.rules, yard, item, '', 'other', self.run_date)
+        if not buyer:
+            return self.unrouted(yard, 'transfer', problem, ids + bids, hub)
+        if buyer in ('Hugh', 'Kaleo'):   # Glenwood xfer = HUGH-GW (ER0011, gen.py:344)
+            return Route(HUB_SHEET, f'{self.short(yard)} - Hugh + Kaleo', 'transfer', hub,
+                         ids + bids, notes)
+        return Route(buyer, f'{self.short(yard)} - {buyer}', 'transfer', hub, ids + bids, notes)
+
+    def hub_tab(self, yard, d, rows):
+        name = 'Hugh + Kaleo' if _is_insulation(d, rows) else 'Hugh'   # ER0071 / ER0072
+        return f'{self.short(yard)} - {name}'
+
+    def route(self, yard, item, d):
+        cat = d.get('category') or ''
+        keys = {k.strip().lower() for k in (cat, d.get('hub_group') or '') if k and k != 'hub'}
+        level, rows = _hub_rows(self.rules, item, keys, yard)
+        effects = {}
+        for r in rows:
+            effects.setdefault(_effect(r, yard), []).append(r)
+        if len(effects) > 1:
+            parts = '; '.join(f"{', '.join(r['rule_id'] for r in rs)} {e[0]} {e[1]}".strip()
+                              for e, rs in sorted(effects.items()))
+            return self.unrouted(yard, 'po', f'hub_items rows disagree for {item} at {yard}: '
+                                 f'{parts}; not picked (rule 11)', [r['rule_id'] for r in rows])
+        if not effects:
+            return self.po(yard, item, d)
+        (etype, hub), erows = next(iter(effects.items()))
+        ids = [r['rule_id'] for r in erows]
+        buyer_col = next((r['buyer'].strip() for r in erows if (r.get('buyer') or '').strip()), '')
+        if etype == 'normal':
+            return self.po(yard, item, d, ids)
+        if etype.startswith('unknown:'):
+            return self.unrouted(yard, 'po', f'hub_items role {etype[8:]!r} ({", ".join(ids)}) has '
+                                 'no routing here', ids)
+        if etype == 'direct':
+            return Route(HUB_SHEET, f'{self.short(yard)} - Kaleo (JM half truck)', 'po', '', ids,
+                         ['direct ship, not a GJ transfer (gen.py:338-341)'])
+        if etype == 'pass_through':
+            return Route(COLORISTS, f'{self.short(yard)} - Colorists', 'po', '', ids,
+                         [f'single-market item: this yard orders it ({", ".join(ids)}; RULES.md 7.4)'])
+        if etype == 'rides':
+            hub_buyer = buyer_col if buyer_col in self.people else ''
+            if not hub_buyer:
+                hub_buyer, _b, _p = _yard_buyer(self.rules, hub, item, d.get('vendor'), cat,
+                                                 self.run_date)
+            if not hub_buyer:
+                return self.unrouted(yard, 'po', f'rides the {hub} order ({", ".join(ids)}) but '
+                                     f'no {hub} buyer is found', ids)
+            sheet = HUB_SHEET if hub_buyer in ('Hugh', 'Kaleo') else hub_buyer
+            tab = self.hub_tab(hub, d, erows) if sheet == HUB_SHEET else f'{self.short(hub)} - {hub_buyer}'
+            return Route(sheet, tab, 'po', '', ids, [f'for {self.short(yard)}'],
+                         f'{self.short(yard)} need rides the {self.short(hub)} order '
+                         f'({", ".join(ids)}): {hub_buyer} adds it to the {self.short(hub)} PO, then '
+                         f'it transfers; the hub order does not add the spokes yet (RULES.md 7.9 '
+                         f'not built)')
+        if etype == 'transfer':
+            if cat == 'steel' and any(r['hub_role'] == 'transfer_source' for r in erows):
+                ov = self.overrides.get((hub, item), [])
+                srow = self.data.row('stock', hub, item)
+                if len(ov) == 1 and srow is not None:
+                    over = (srow.get('on_hand') or 0) - (srow.get('allocated') or 0) - R.number(ov[0]['max_qty'])
+                    if over < STEEL_OVERAGE_MIN:
+                        return self.po(yard, item, d, ids, [
+                            f'{self.short(hub)} has {over} over its max ({ov[0]["rule_id"]}): no '
+                            f'overage to send, normal order (gen.py:320-321)'])
+            return self.transfer(yard, item, d, hub, erows, ids)
+        # hub_po: this yard is the hub and orders it.
+        if _is_stucco(d, erows):
+            if level == 'code' and buyer_col in self.people:   # Plaster Weld: Edwin (gen.py:329)
+                return Route(buyer_col, f'{self.short(yard)} - {buyer_col}', 'po', '', ids,
+                             [f'{self.short(yard)} is the hub ({", ".join(ids)})'])
+            notes = ['stucco/plaster: colorist sheet (gen.py:333-335, ER0075)']
+            if buyer_col:
+                notes.append(f'{", ".join(ids)} buyer column names {buyer_col}')
+            return Route(COLORISTS, f'{self.short(yard)} - Colorists', 'po', '', ids, notes)
+        if cat == 'hub' or buyer_col in ('Hugh', 'Kaleo'):
+            return Route(HUB_SHEET, self.hub_tab(yard, d, erows), 'po', '', ids,
+                         [f'hub order ({", ".join(ids)})'])
+        if buyer_col in self.people:
+            return Route(buyer_col, f'{self.short(yard)} - {buyer_col}', 'po', '', ids,
+                         [f'{self.short(yard)} is the hub ({", ".join(ids)})'])
+        return self.po(yard, item, d, ids, [f'{self.short(yard)} is the hub ({", ".join(ids)})'])
+
+
+def route(yard, item, details, rules, run_date, inputs=None):
+    """Route one line (exposed for tests). details: the item's row in `items`."""
+    yards = {y['yard']: y['short_name'] for y in rules.get('yards', []) if R.is_active(y)}
+    data = _Data(inputs or S.SheetInputs({}), rules)
+    return _Router(rules, yards, run_date, data, _active_overrides(rules)).route(yard, item, details or {})
+
+
+# ---------------------------------------------------------------------------
+# The build
+# ---------------------------------------------------------------------------
+
+def _count(counts, key):
+    counts[key] = counts.get(key, 0) + 1
+
+
+def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True):
+    """inputs: planner.sheet.SheetInputs (inputs_from_fixture / inputs_from_staging).
+    items: {item code: {'description', 'vendor' (BisTrack supplier), 'category'
+    (gen.py cat() key), 'hub_group' (ACT / grid / insulation / stucco, for hub
+    items), 'unit_cost', 'abc', 'vendor_rule'}}. run_date: ISO date."""
+    rules = rules if rules is not None else S.load_rules()
+    out = OrderSheets(run_date, inputs.source)
+    if inputs.refusal:
+        out.refusal = inputs.refusal
+        return out
+    yards = {y['yard']: y['short_name'] for y in rules.get('yards', []) if R.is_active(y)}
+    data = _Data(inputs, rules)
+    overrides = _active_overrides(rules)
+    router = _Router(rules, yards, run_date, data, overrides)
+    stock_rows = inputs.datasets.get('stock', [])
+    keys = {(r['yard'], r['item']) for r in stock_rows if r['yard'] in yards}
+    # An override for an item the stock pull has at another yard but not here
+    # is a line (no stock row: never read as zero). An item absent from the
+    # pull everywhere is only counted: the pull does not cover it.
+    pulled = {r['item'] for r in stock_rows}
+    for k in sorted(overrides):
+        if k[0] not in yards or k in keys:
+            continue
+        if k[1] in pulled:
+            keys.add(k)
+        else:
+            _count(out.counts, 'not judged: active override, item not in the stock data (SV 894)')
+
+    lines = []
+    for yard, item in sorted(keys):
+        d = items.get(item) or {}
+        line = _candidate(yard, item, d, router, data, rules, run_date, overrides,
+                          review_bistrack_below_min, out.counts)
+        if line is not None:
+            lines.append(line)
+
+    by_sheet = {}
+    for ln in lines:
+        by_sheet.setdefault(ln.route.sheet, []).append(ln)
+    for key in sorted(by_sheet, key=lambda k: (k in (HUB_SHEET, COLORISTS, UNROUTED), k)):
+        out.sheets.append(_build_one(key, by_sheet[key], data, rules, run_date, yards))
+    if HUB_SHEET not in by_sheet:
+        # The hub sheet always carries the GJ hub min/max (error 11), even with no lines.
+        out.sheets.append(_build_one(HUB_SHEET, [], data, rules, run_date, yards))
+    return out
+
+
+def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_bt, counts):
+    rt = router.route(yard, item, d)
+    line_cat = (d.get('hub_group') or '') if d.get('category') == 'hub' else (d.get('category') or '')
+    request = {'item': item, 'yard': yard, 'from_yard': rt.from_yard, 'kind': rt.kind,
+               'run_date': run_date, 'sheet_type': S.HUB if rt.sheet == HUB_SHEET else '',
+               'vendor_rule': d.get('vendor_rule') or '', 'description': d.get('description') or '',
+               'category': line_cat}
+    s = suggest(request, data.narrow([item]), rules).as_dict()
+    f = s.get('figures') or {}
+    has_ov = bool(overrides.get((yard, item)))
+    reasons = []
+    if s['qty'] is not None and s['qty'] > 0:
+        pass
+    elif s['qty'] == 0:
+        if f.get('raw', 0) > 0:   # at or below min, but the sender has nothing to spare
+            reasons.append('suggested 0: ' + '; '.join(x for x in s['reasons'] if 'spare' in x)
+                           or 'suggested 0 although at or below min')
+        else:
+            _count(counts, 'zero: above min, 0/0, skip or no 12-month sales')
+            return None
+    elif s['status'] == 'hold':
+        _count(counts, 'hold: one-time skip until its date')
+        return None
+    elif has_ov:
+        reasons.append(f"no suggested quantity ({s['status']}): " + '; '.join(s['open']))
+    else:
+        bt = (f.get('bistrack_minmax') or {}).get(yard)
+        srow = data.row('setup', yard, item)
+        pos = f.get('position')
+        if (review_bt and bt and srow is not None and str(srow.get('stocked', '')).upper().startswith('Y')
+                and bt[0] is not None and pos is not None and pos <= bt[0] and (bt[1] or 0) > 0):
+            reasons.append(f"no active minmax override: no quantity (RULES.md 1.6: min/max from "
+                           f"the planner, not BisTrack, until Hugh's all-yards load is confirmed). "
+                           f"For review only: BisTrack (SV 893) shows min {bt[0]} / max {bt[1]} and "
+                           f"the position is {pos}")
+        else:
+            _count(counts, 'not judged: no active minmax override (no planner min/max)')
+            return None
+    if rt.review:
+        reasons.insert(0, rt.review)
+    stock = data.row('stock', yard, item)
+    sales = data.row('sales_12m', yard, item)
+    sender = data.row('stock', rt.from_yard, item) if rt.from_yard else None
+    on_order = None
+    if 'on_order' in f or 'transfers_in' in f:
+        on_order = (f.get('on_order') or 0) + (f.get('transfers_in') or 0)
+    cost = d.get('unit_cost')
+    return OrderLine(
+        yard=yard, item=item, route=rt, description=d.get('description') or '',
+        vendor=vendor_name(d.get('vendor')), raw_vendor=d.get('vendor') or '',
+        category=d.get('category') or '', line_category=line_cat,
+        seller=SELLER.get((d.get('abc') or '').upper(), ''),
+        unit_cost=R.number(cost) if cost not in (None, '') else None,
+        vendor_rule=d.get('vendor_rule') or '', suggestion=s,
+        suggested=s['qty'], check_reasons=reasons,
+        on_hand=stock.get('on_hand') if stock else None, on_order=on_order,
+        min=f.get('min'), max=f.get('max'),
+        days_left=days_left(stock.get('on_hand') if stock else None,
+                            sales.get('sold_12m') if sales else None),
+        pack=(f.get('pack') or {}).get('multiple'),
+        hub_on_hand=sender.get('on_hand') if sender else None)
+
+
+def _draft_line(ln, sheet_type, hub_sheet):
+    dl = S.DraftLine(sheet_type=sheet_type, item=ln.item, yard=ln.yard,
+                     qty=ln.suggested if (ln.suggested is not None and not ln.in_check) else 0,
+                     vendor=ln.raw_vendor, category=ln.line_category, from_yard=ln.route.from_yard,
+                     vendor_rule=ln.vendor_rule, description=ln.description,
+                     stock_used=(ln.suggestion.get('figures') or {}).get('free'))
+    if hub_sheet and ln.yard == GJ and ln.min is not None and ln.max is not None:
+        dl.sheet_min, dl.sheet_max = ln.min, ln.max
+    return dl
+
+
+def _key(dl):
+    return (dl.item, dl.yard, dl.from_yard)
+
+
+def _run(lines, sheet_type, data, rules, run_date, hub_yard='', extra=()):
+    """build_sheet on these lines. Returns (SheetResult, {key: result line})."""
+    dls = [_draft_line(ln, sheet_type, sheet_type == S.HUB) for ln in lines] + list(extra)
+    sheet = S.Sheet(sheet_type, run_date, dls, hub_yard)
+    items = sorted({dl.item for dl in dls})
+    res = S.build_sheet(sheet, data.inputs_for(items), rules, suggest=True)
+    return res, {_key(dl): dl for dl in res.lines}
+
+
+def _gj_hub_reference(rules, shown):
+    """GJ hub min/max rows (check_gj_hub_minmax scope) and reference draft lines
+    for the ones not already shown on an order line."""
+    active = _active_overrides(rules)
+    scope = sorted({(r['yard'], r['item']) for r in rules.get('minmax_overrides', [])
+                    if r['yard'] == GJ and r.get('source_ref', '').startswith('gj_hub_defaults')})
+    rows, extra = [], []
+    for yard, item in scope:
+        act = active.get((yard, item), [])
+        if len(act) != 1:
+            rows.append({'item': item, 'min': None, 'max': None, 'rule': '',
+                         'tab': '', 'flag': f'{len(act)} active rows; not shown (rule 11 / pending)'})
+            continue
+        mn, mx = R.number(act[0]['min_qty']), R.number(act[0]['max_qty'])
+        rows.append({'item': item, 'min': mn, 'max': mx, 'rule': act[0]['rule_id'],
+                     'tab': shown.get(item, ''), 'flag': ''})
+        if item not in shown:
+            extra.append(S.DraftLine(sheet_type=S.HUB, item=item, yard=GJ, qty=0,
+                                     sheet_min=mn, sheet_max=mx))
+    return rows, extra
+
+
+def _build_one(key, lines, data, rules, run_date, yards):
+    lines = sorted(lines, key=lambda ln: (ln.route.tab, ln.yard, ln.item))
+    who = {HUB_SHEET: 'Hugh', COLORISTS: 'Colorists', UNROUTED: 'Unrouted review'}.get(key, key)
+    if key == HUB_SHEET:
+        base = 'Order-Sheet_Hub-Trucks_Hugh'           # gen.py:597
+    elif key == COLORISTS:
+        base = 'Order-Sheet_Stucco-Plaster_Colorists'  # gen.py:598
+    elif key == UNROUTED:
+        base = 'Order-Sheet_Unrouted_Review'
+    else:
+        first = lines[0].route.tab.split(' - ')[0] if lines else 'GJ'
+        base = f'Order-Sheet_{first}_{key}'            # gen.py:599-600
+    bs = BuyerSheet(key, who, base, short=dict(yards))
+
+    draft = [ln for ln in lines if not ln.in_check]
+    review = [ln for ln in lines if ln.in_check]
+    if key == UNROUTED:
+        review, draft = lines, []
+        for ln in lines:
+            if not ln.check_reasons:
+                ln.check_reasons.append(ln.route.review)
+
+    # Order sections.
+    if key == HUB_SHEET:
+        shown = {ln.item: ln.route.tab for ln in draft if ln.yard == GJ and ln.min is not None}
+        bs.hub_minmax, extra = _gj_hub_reference(rules, shown)
+        sections = [('hub', S.HUB, draft, extra)]
+    else:
+        sections = [('vendor_order', S.VENDOR_ORDER, [ln for ln in draft if ln.kind == 'po'], ()),
+                    ('transfer', S.TRANSFER, [ln for ln in draft if ln.kind == 'transfer'], ())]
+    for name, st, sl, extra in sections:
+        if not sl and not extra:
+            continue
+        res, back = _run(sl, st, data, rules, run_date, GJ if st == S.HUB else '', extra)
+        bs.sections.append({'section': name, 'checks_run': res.checks_run,
+                            'checks_not_run': res.checks_not_run, 'blocked': res.blocked})
+        for msg in res.review:
+            if msg not in bs.review:
+                bs.review.append(f'{name}: {msg}' if not msg.startswith(name) else msg)
+        bs.blocks.extend({**b, 'section': name} for b in res.blocks)
+        for ln in sl:
+            dl = back.get((ln.item, ln.yard, ln.route.from_yard))
+            ln.review = list(dl.review) if dl else []
+            if res.blocked:
+                mine = [f"{b['check']}: {b['message']}" for b in res.blocks
+                        if b['item'] in (ln.item, '')]
+                ln.check_reasons.append(
+                    f'{name} section blocked, not a draft (' + ('; '.join(mine) if mine else
+                    f'{len(res.blocks)} block(s) on other lines; see the Checks tab') + ')')
+        if st == S.HUB:
+            for row in bs.hub_minmax:
+                dl = back.get((row['item'], GJ, ''))
+                if dl is not None and not row['tab']:
+                    row['flag'] = '; '.join(m for m in dl.review if m.startswith('gj_hub_minmax'))
+            for b in res.blocks:
+                if b['check'] == 'gj_hub_minmax':
+                    for row in bs.hub_minmax:
+                        if row['item'] == b['item']:
+                            row['flag'] = '; '.join(filter(None, [row['flag'], 'BLOCK: ' + b['message']]))
+
+    # Check-before-ordering lines: checked as review lines (qty 0); blocks shown as flags.
+    for kind, st in (('po', S.VENDOR_ORDER), ('transfer', S.TRANSFER)):
+        sl = [ln for ln in review if ln.kind == kind]
+        if not sl:
+            continue
+        res, back = _run(sl, st, data, rules, run_date)
+        for ln in sl:
+            dl = back.get((ln.item, ln.yard, ln.route.from_yard))
+            ln.review = list(dl.review) if dl else []
+            ln.review += [f"would block if ordered: {b['check']}: {b['message']}"
+                          for b in res.blocks if b['item'] == ln.item and b['yard'] in (ln.yard, ln.route.from_yard, '')]
+    if key == HUB_SHEET and draft:
+        bs.review.append("hub orders do not add the spokes' shortfalls yet (RULES.md 7.9, 7.10 not built)")
+
+    # Tabs.
+    tabs = {}
+    for ln in lines:
+        t = tabs.setdefault(ln.route.tab, Tab(ln.route.tab, ln.yard))
+        if ln.in_check:
+            t.check.append(ln)
+        elif ln.kind == 'transfer':
+            t.xfer.setdefault(ln.route.from_yard, []).append(ln)
+        else:
+            t.po.setdefault(ln.vendor, []).append(ln)
+    bs.tabs = [tabs[n] for n in sorted(tabs)]
+    return bs
+
+
+# ---------------------------------------------------------------------------
+# Rendering (pure: rows per tab) and writing
+# ---------------------------------------------------------------------------
+
+def _money(n):
+    return f'${n:,.0f}'
+
+
+def _dkey(ln):
+    return (ln.days_left if isinstance(ln.days_left, int) else 10 ** 6, ln.item)
+
+
+def _join(xs):
+    out = []
+    for x in xs:
+        if x and x not in out:
+            out.append(x)
+    return '; '.join(out)
+
+
+def _line_cells(ln, xfer):
+    rids = (ln.suggestion or {}).get('rule_ids') or []
+    note = _join(ln.route.notes + ([f"rules: {', '.join(rids)}"] if rids else []))
+    if ln.route.from_yard and ln.in_check:
+        note = _join([f'transfer from {ln.route.from_yard}', note])
+    flag = _join(ln.check_reasons + ln.review)
+    pack = ln.hub_on_hand if xfer else ln.pack
+    sugg = ln.suggested if ln.suggested is not None else ''
+    return [ln.item, ln.description, ln.seller, ln.on_hand, ln.on_order, ln.min, ln.max,
+            ln.days_left, sugg, None, pack, note, flag, ln.line_amount, None]
+
+
+def _sum(lines):
+    amts = [ln.line_amount for ln in lines]
+    known = sum(a for a in amts if a is not None)
+    unknown = sum(1 for a in amts if a is None)
+    return known, unknown
+
+
+def _total_text(lines):
+    known, unknown = _sum(lines)
+    return _money(known) + (f' ({unknown} line{"s" if unknown != 1 else ""} with no cost)'
+                            if unknown else '')
+
+
+def tab_rows(t, short=None):
+    short = short or {}
+    rows = [('header', list(PO_HEADER))]
+    vs = sorted(t.po.items(), key=lambda kv: (kv[0] == NO_SUPPLIER, -_sum(kv[1])[0], kv[0]))
+    for v, ls in vs:
+        rows.append(('vendor', [f'Order from {v}  -  {len(ls)} line{"s" if len(ls) != 1 else ""}, '
+                                f'{_total_text(ls)}']))
+        rows += [('normal', _line_cells(ln, False)) for ln in sorted(ls, key=_dkey)]
+    if t.xfer:
+        rows.append(('header', list(XFER_HEADER)))
+    for frm, ls in sorted(t.xfer.items()):
+        f, to = short.get(frm, frm), short.get(t.yard, t.yard)
+        rows.append(('transfer', [f'Transfer from {f} to {to}  -  {len(ls)} '
+                                  f'line{"s" if len(ls) != 1 else ""} (not a PO). {f} ships it.']))
+        rows += [('normal', _line_cells(ln, True)) for ln in sorted(ls, key=_dkey)]
+    if t.check:
+        rows.append(('check', [f'Check before ordering  -  {len(t.check)} '
+                               f'line{"s" if len(t.check) != 1 else ""}, left out of the totals']))
+        rows += [('normal', _line_cells(ln, bool(ln.route.from_yard)))
+                 for ln in sorted(t.check, key=_dkey)]
+    return rows
+
+
+WHAT = ['A suggested stock order for your tab, built from BisTrack on hand, allocated, open POs and '
+        'open transfers (read only).',
+        'Min and Max come from the approved min/max overrides only. Items with no override get no '
+        'suggested number: they are listed under "Check before ordering" (RULES.md 1.6).',
+        'Nothing has been ordered and nothing was sent. You review it and place the POs (or transfer '
+        'requests) the way you normally do.']
+HOW = ['1. Open your tab. Lines are grouped by vendor, with the vendor total in the band row.',
+       '2. "Suggested" is the planner\'s number, rounded to the pack where a pack rule exists. '
+       '"Order" (and "Send") is blank for you to fill in.',
+       '3. "Days left" is how long on hand lasts at the 12-month sell rate. Lowest first is most urgent.',
+       '4. Transfer sections are not POs: the sending yard ships them.',
+       '5. "Check before ordering" lines have no number or a problem; the reason is in '
+       '"Flag / reason". They are left out of the totals.',
+       '6. "Flag / reason" lists what a check flagged on the line. Change anything that looks wrong.']
+
+
+def start_rows(bs, run_date):
+    rows = [('title', ['', f'Suggested stock order - {bs.who} - {run_date}']),
+            ('bold', ['', 'Tab', 'PO lines', 'PO $', 'Transfer lines', 'Check lines'])]
+    for t in bs.tabs:
+        po = [ln for ls in t.po.values() for ln in ls]
+        xf = sum(len(ls) for ls in t.xfer.values())
+        rows.append(('normal', ['', t.name, len(po), _total_text(po), xf, len(t.check)]))
+    if bs.hub_minmax:
+        rows.append(('normal', ['', 'GJ hub min/max', f'{len(bs.hub_minmax)} agreed items']))
+    blocked = [s['section'] for s in bs.sections if s['blocked']]
+    if blocked:
+        rows += [('normal', []), ('check', ['', f'BLOCKED: {", ".join(blocked)}. Those lines are not '
+                                             'a draft; they are under "Check before ordering". See the '
+                                             'Checks tab.'])]
+    if bs.key == UNROUTED:
+        rows += [('normal', []), ('check', ['', 'Review list, not an order sheet: these lines could '
+                                             'not be given to a buyer. The reason is on each line.'])]
+    for title, text in (('What this is', WHAT), ('How to use it', HOW)):
+        rows += [('normal', []), ('bold', ['', title])] + [('normal', ['', x]) for x in text]
+    return rows
+
+
+def checks_rows(bs):
+    rows = [('header', ['Section', 'Kind', 'Check', 'Detail'])]
+    for s in bs.sections:
+        for c in s['checks_run']:
+            rows.append(('normal', [s['section'], 'ran', c, '']))
+        for c, why in sorted(s['checks_not_run'].items()):
+            rows.append(('normal', [s['section'], 'not run', c, why]))
+    for b in bs.blocks:
+        rows.append(('check', [b.get('section', ''), 'BLOCK', b['check'],
+                               f"{b['item']} {b['yard']}: {b['message']}".strip()]))
+    for msg in bs.review:
+        rows.append(('normal', ['', 'flag', '', msg]))
+    return rows
+
+
+def hub_minmax_rows(bs):
+    rows = [('header', list(HUB_MINMAX_HEADER))]
+    for r in bs.hub_minmax:
+        rows.append(('normal', [r['item'], r['min'], r['max'], r['rule'], r['tab'], r['flag']]))
+    return rows
+
+
+def render_tabs(bs, run_date):
+    """[(tab name, rows, widths)] for one workbook, in order."""
+    tabs = [('Start here', start_rows(bs, run_date), [4, 60, 12, 16, 14, 12])]
+    for t in bs.tabs:
+        tabs.append((t.name, tab_rows(t, bs.short), WIDTHS))
+    if bs.hub_minmax:
+        tabs.append(('GJ hub min-max', hub_minmax_rows(bs), [16, 10, 10, 10, 24, 60]))
+    tabs.append(('Checks', checks_rows(bs), [14, 10, 22, 100]))
+    return tabs
+
+
+def file_name(bs, run_date):
+    return f'{bs.file_base}_{run_date}.xlsx'
+
+
+def write_sheets(result, outdir):
+    """One .xlsx per sheet into outdir. Returns the file names written."""
+    from .xlsx import write_workbook
+    if result.refusal:
+        raise ValueError(f'refused: {result.refusal}')
+    os.makedirs(outdir, exist_ok=True)
+    names = []
+    for bs in result.sheets:
+        fn = file_name(bs, result.run_date)
+        write_workbook(os.path.join(outdir, fn), render_tabs(bs, result.run_date))
+        names.append(fn)
+    return names
+
+
+def summary(result):
+    """A plain dict (counts only, no names of customers) for the CLI and tests."""
+    out = {'run_date': result.run_date, 'source': result.source, 'refusal': result.refusal,
+           'not_on_sheets': dict(sorted(result.counts.items())), 'sheets': []}
+    for bs in result.sheets:
+        ls = list(bs.lines())
+        po = [ln for ln in ls if not ln.in_check and ln.kind == 'po']
+        out['sheets'].append({
+            'sheet': bs.key, 'file': file_name(bs, result.run_date),
+            'tabs': [t.name for t in bs.tabs],
+            'po_lines': len(po), 'transfer_lines': sum(1 for ln in ls if not ln.in_check and ln.kind == 'transfer'),
+            'check_lines': sum(1 for ln in ls if ln.in_check),
+            'po_dollars': round(_sum(po)[0], 2),
+            'blocked_sections': [s['section'] for s in bs.sections if s['blocked']]})
+    return json.loads(json.dumps(out, default=str))
