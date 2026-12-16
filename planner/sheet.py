@@ -173,6 +173,51 @@ def inputs_from_staging(latest_good_night, staging, yards, column_maps=None):
     return _finish_inputs(datasets, f'supabase night {night}', notes, reasons=reasons)
 
 
+# Item details SV 894 carries (staging data headers). 894 has no category,
+# product group, unit cost or ABC, so only these two are filled from it.
+# vendor is the supplier name (Main Supplier), because routing matches names.
+SV894_ITEM_FIELDS = {'description': 'Description', 'vendor': 'Main Supplier'}
+
+
+def items_from_sv894(latest_good_night, staging, items):
+    """Fill blank or missing description and vendor in `items` from the SV 894
+    rows of the latest good night (pure; no network).
+
+    An explicit non-blank value in `items` always wins. 894 has one row per
+    yard, so a code can have several rows: if their non-blank values for a
+    field disagree, the field stays blank (rule 11: never pick) and is
+    counted. Category, hub_group, unit_cost and ABC are never invented, so an
+    item with no category still goes to the Unrouted review file.
+    Returns (new items map, counts). Counts only: no codes or names."""
+    out = {code: dict(d or {}) for code, d in (items or {}).items()}
+    counts = {f'{k}_{f}': 0 for k in ('filled', 'conflict') for f in SV894_ITEM_FIELDS}
+    if len(latest_good_night) != 1 or latest_good_night[0].get('status') != 'passed':
+        return out, counts
+    night = latest_good_night[0]['id']
+    seen = {}   # code -> field -> set of non-blank values
+    for r in (staging.get(894) or staging.get('894') or []):
+        if r.get('night_id') != night:
+            continue
+        data = r.get('data') or {}
+        code = str(data.get('Product Code') or '').strip()
+        if not code:
+            continue
+        for field_name, header in SV894_ITEM_FIELDS.items():
+            value = str(data.get(header) or '').strip()
+            if value:
+                seen.setdefault(code, {}).setdefault(field_name, set()).add(value)
+    for code in sorted(seen):
+        for field_name, values in seen[code].items():
+            if str(out.get(code, {}).get(field_name) or '').strip():
+                continue   # explicit input value wins
+            if len(values) > 1:
+                counts[f'conflict_{field_name}'] += 1
+                continue
+            out.setdefault(code, {})[field_name] = next(iter(values))
+            counts[f'filled_{field_name}'] += 1
+    return out, counts
+
+
 def _branch_key(value):
     """BisTrack Branch ID as a lookup key: 6, '6', '6.0' and ' 6 ' all give '6'."""
     text = '' if value is None else str(value).strip()

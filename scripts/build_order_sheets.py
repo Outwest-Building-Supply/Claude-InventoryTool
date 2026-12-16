@@ -16,7 +16,11 @@ network, Supabase or BisTrack call):
 
 items: {code: {"description", "vendor", "category" (gen.py cat() key), "hub_group",
 "unit_cost", "abc", "vendor_rule"}}. An item with no entry is routed to the Unrouted
-review file, never guessed.
+review file, never guessed. Staging input only: a blank or missing description or vendor
+is filled from the latest good night's SV 894 rows (Description, Main Supplier); an
+explicit items value wins, and 894 rows that disagree for a code leave the field blank
+(counted, not printed). 894 has no category, unit cost or ABC, so those are never filled.
+Fixture input: items are used as given.
 
 Writes one .xlsx per sheet (buyers, hub, colorists, unrouted review) into DIR and prints
 one line per file (counts only). DIR must be outside this repository (Outwest data does
@@ -76,7 +80,13 @@ def main(argv=None):
     if inputs.refusal:
         print(f'refused: {inputs.refusal}. Nothing written.', file=sys.stderr)
         return 2
-    result = O.build_order_sheets(inputs, data.get('items') or {}, run_date,
+    items = data.get('items') or {}
+    if 'supabase' in data:
+        sb = data['supabase'] or {}
+        staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
+        items, counts = S.items_from_sv894(sb.get('latest_good_night') or [], staging, items)
+        print('SV 894 item details: ' + ', '.join(f'{k}={v}' for k, v in counts.items()))
+    result = O.build_order_sheets(inputs, items, run_date,
                                   review_bistrack_below_min=not args.no_bistrack_review)
     names = O.write_sheets(result, args.out)
     summ = O.summary(result)
