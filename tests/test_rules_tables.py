@@ -23,8 +23,9 @@ MIGRATION = os.path.join(ROOT, 'supabase', 'migrations', '20261211000000_rules_t
 SEED = os.path.join(ROOT, 'supabase', 'migrations', '20261211000001_rules_seed.sql')
 MAX_ANSWERS = os.path.join(ROOT, 'supabase', 'migrations', '20261214000000_max_answers.sql')   # applied, frozen
 Q18_FIX = os.path.join(ROOT, 'supabase', 'migrations', '20261215000000_q18_notes_fix.sql')      # applied, frozen
-NEW_DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261215000001_rules_delta.sql')     # write target (may not exist)
-APPLIED_DELTAS = [MAX_ANSWERS, Q18_FIX]   # applied data deltas on top of the seed, in apply order
+RULES_DELTA_1215 = os.path.join(ROOT, 'supabase', 'migrations', '20261215000001_rules_delta.sql')   # applied, frozen
+NEW_DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261215000002_rules_delta.sql')     # write target (may not exist)
+APPLIED_DELTAS = [MAX_ANSWERS, Q18_FIX, RULES_DELTA_1215]   # applied data deltas on top of the seed, in apply order
 # Data deltas on top of the seed, in apply order (the new delta only once it has been written).
 DELTAS = APPLIED_DELTAS + ([NEW_DELTA] if os.path.exists(NEW_DELTA) else [])
 RULES_MIGRATIONS = [MIGRATION] + DELTAS   # schema, in apply order
@@ -287,18 +288,23 @@ class RulesTablesTest(unittest.TestCase):
         self.assertEqual(mod.format_seed(mod.parse_seed(text)), text, 'seed parser does not round-trip')
 
     def test_applied_deltas_frozen(self):
-        # 20261214000000_max_answers.sql and 20261215000000_q18_notes_fix.sql are applied to
-        # production: never edit or regenerate them. Both are pinned, in apply order.
+        # 20261214000000_max_answers.sql, 20261215000000_q18_notes_fix.sql and
+        # 20261215000001_rules_delta.sql are applied to production: never edit or regenerate them.
+        # All three are pinned, in apply order.
         mod = load_builder()
         self.assertEqual(mod.seed_sha256(read(MAX_ANSWERS)), mod.MAX_ANSWERS_SHA256,
                          'the applied max_answers migration changed')
         self.assertEqual(mod.seed_sha256(read(Q18_FIX)), mod.Q18_NOTES_FIX_SHA256,
                          'the applied q18_notes_fix migration changed')
+        self.assertEqual(mod.seed_sha256(read(RULES_DELTA_1215)), mod.RULES_DELTA_1215_SHA256,
+                         'the applied 20261215000001 rules_delta migration changed')
         self.assertEqual(mod.APPLIED_DELTAS, [(MAX_ANSWERS, mod.MAX_ANSWERS_SHA256),
-                                              (Q18_FIX, mod.Q18_NOTES_FIX_SHA256)])
+                                              (Q18_FIX, mod.Q18_NOTES_FIX_SHA256),
+                                              (RULES_DELTA_1215, mod.RULES_DELTA_1215_SHA256)])
         self.assertEqual(mod.applied_files(), [(SEED, mod.SEED_SHA256)] + mod.APPLIED_DELTAS)
         self.assertEqual(mod.DELTA_PATH, NEW_DELTA)
         self.assertNotIn(mod.DELTA_PATH, [p for p, _ in mod.applied_files()])
+        self.assertFalse(os.path.exists(mod.DELTA_PATH) and mod.file_sha256(mod.DELTA_PATH) in {h for _, h in mod.applied_files()})
         self.assertEqual(mod.frozen_problems(), [])
         self.assertIn('NOT applied', mod.DELTA_HEADER)
 
@@ -319,8 +325,15 @@ class RulesTablesTest(unittest.TestCase):
         for path in APPLIED_DELTAS:
             _, data, _ = mod.split_delta(read(path))
             after = mod.apply_delta_data(state, data)
-            self.assertEqual(data, '\n' + mod.build_delta_data(state, after),
-                             f'{os.path.basename(path)} data block does not round-trip through apply_delta_data')
+            regenerated = '\n' + mod.build_delta_data(state, after)
+            if path == RULES_DELTA_1215:
+                # Frozen as applied. Its SET clauses list columns in CSV header order, the
+                # generator now lists them in table order, so compare what the statements do.
+                self.assertEqual(mod.apply_delta_data(state, regenerated), after,
+                                 f'{os.path.basename(path)} does not replay to the same state')
+            else:
+                self.assertEqual(data, regenerated,
+                                 f'{os.path.basename(path)} data block does not round-trip through apply_delta_data')
             state = after
         self.assertEqual(state, mod.baseline())
 
@@ -407,14 +420,14 @@ class RulesTablesTest(unittest.TestCase):
         code = [line for line in (head + tail).split('\n') if line.strip() and not line.startswith('--')]
         self.assertEqual(code, [], 'the hand-written part must hold comments only')
 
-    def test_new_delta_updates_and_inserts_only(self):
-        # 20261215000001_rules_delta.sql (Max's 2026-12-15 reply): written, NOT applied. Data only:
-        # UPDATEs and INSERTs into rules tables, no deletes, no schema change; the hand-written
-        # head and tail hold comments only.
-        self.assertTrue(os.path.exists(NEW_DELTA), 'the 2026-12-15 delta must be written')
+    def test_rules_delta_1215_updates_and_inserts_only(self):
+        # 20261215000001_rules_delta.sql (Max's 2026-12-15 reply): applied to production, frozen.
+        # Data only: UPDATEs and INSERTs into rules tables, no deletes, no schema change; the
+        # hand-written head and tail hold comments only. (Its own header still says NOT applied;
+        # the file is frozen, so that text is not edited.)
+        self.assertTrue(os.path.exists(RULES_DELTA_1215), 'the 2026-12-15 delta must exist')
         mod = load_builder()
-        sql = read(NEW_DELTA)
-        self.assertIn('NOT applied', sql)
+        sql = read(RULES_DELTA_1215)
         head, data, tail = mod.split_delta(sql)
         code = [line for line in (head + tail).split('\n') if line.strip() and not line.startswith('--')]
         self.assertEqual(code, [], 'the hand-written part must hold comments only')

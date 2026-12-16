@@ -1,5 +1,14 @@
 # Status
 
+## Follow-ups, part 2 (2026-12-15)
+
+**Branch:** `followups-open-questions-1215`. Nothing applied to Supabase. No `rules/*.csv` or migration file changed, and no new migration was added.
+
+- **Pinned the applied delta.** `20261215000001_rules_delta.sql` (applied to production 2026-12-15, sha256 `8064bd06...49b4`) is now in `APPLIED_DELTAS` in `scripts/build_rules_seed.py`. `DELTA_PATH` now points at `20261215000002_rules_delta.sql`, which does not exist: the CSVs equal the applied state, so no data migration is needed. This closes the two "Leftovers" below about pinning the Q18 delta and the "not applied" test assertion.
+- **Tests follow the new path.** `tests/test_rules_tables.py`: `NEW_DELTA` is `...000002`; the applied list and the sha256 checks now cover three deltas; the "NOT applied" assertion on the applied file is gone (its header text is frozen); `NOT applied` is still asserted for the header of a new delta. 144 tests pass.
+- **Five items recorded** in `docs/pending-answers.md`: QST (Q2 row) and the fuel surcharge (Q5 row) stay listed; the archive count is closed as a counting difference (3 groups = 4 notes, so 16 stay archived); the GJ history merges (HM0002, HM0003) and the HB0051 label are open, recorded in the new "Open, recorded here only" table. No CSV change.
+- **Next piece of work:** the sheet builder (see below). It first needs the five decisions listed there.
+
 ## Follow-ups (2026-12-15)
 
 **Branch:** `followups-1215`. No git, network or database commands; nothing applied; `rules/*.csv` and `supabase/migrations/` untouched.
