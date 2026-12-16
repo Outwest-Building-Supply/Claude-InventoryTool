@@ -54,6 +54,10 @@ Open items found while wiring the checks into one draft (`planner/sheet.py`; det
 | Skip check | RULES.md 3.8 "not skipped or legacy" is not one of the 14 checks. Active `item_skips` rows covering a line are flagged only. |
 | Transfer min/max source | The transfer check uses BisTrack's min/max (SV 893); an active `minmax_overrides` row that differs is flagged. Which should win is not decided. |
 | History merges | Not applied by the builder. HM0002 and HM0003 stay undecided (table above). |
+| Suggested quantity: min/max with no override | `planner/suggest.py` gives no number for an item with no active `minmax_overrides` row: RULES.md 1.6 says the planner's min/max (not rebuilt), not BisTrack. Decide the source. |
+| Suggested quantity: rounding over max | Rounding up to a whole pack that ends more than 10% over max (PO) or over max (transfer): no number, both candidates shown. Decide round down, round up or a person picks. |
+| Suggested quantity: GJ DVTF | Skip SK0238 (no duration) and override MM0647 17/34 both active at GJ: no number until one is chosen. |
+| Suggested quantity: Glenwood CDSC | PK0121 (box of 100) and PK0171 (multiple of 10) both apply: no number until one is chosen. |
 
 ## Not pending (for the record)
 
