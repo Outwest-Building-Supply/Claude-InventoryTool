@@ -310,7 +310,7 @@ SV 847 (open sales orders) and SV 866 (receipt costs) feed no check yet: when mi
 
 - Read-only probe (`scripts/probe_smartviews.py`, workflow `bistrack-probe`): 893 rows=70 PASS; 837 rows=28 PASS; 846, 847 and 866 return JSON null (filters not confirmed with Hugh, same as 845). 894 rows=8,959 (Session 3). (2026-12-15: the probe now returns rows and headers for 846, 847 and 866.)
 - Migration `supabase/migrations/20261212000000_nightly_load.sql` (**not applied; waits for Graham's yes**): `load_night` (one row per night, running/passed/failed), `load_log` (one row per SmartView pull: row count, pages, complete, pass/fail), `bistrack_sv893`, `bistrack_sv894`, `bistrack_sv846`, `bistrack_sv847`, `bistrack_sv837`, `bistrack_sv866` (one row per BisTrack row as jsonb, tied to the night), views `latest_night` and `latest_good_night` (empty unless the latest night passed, so the planner refuses to run). RLS on every table. Checked on a throwaway local Postgres: all three migrations apply cleanly.
-- `scripts/nightly_load.py` and workflow `bistrack-nightly-load` (08:00 UTC nightly, manual with dry_run and simulate_failure). Any short, null or failed pull, or failed insert, marks the night failed. Pull requests always dry-run and get no Supabase secrets.
+- `scripts/nightly_load.py` and workflow `bistrack-nightly-load` (08:11 UTC nightly, manual with dry_run and simulate_failure). Any short, null or failed pull, or failed insert, marks the night failed. Pull requests always dry-run and get no Supabase secrets.
 - `tests/test_nightly_load.py`; required tests pass (89).
 
 ### Session 4 follow-up (2026-12-11, 9:30 PM ET)
@@ -335,7 +335,7 @@ SV 847 (open sales orders) and SV 866 (receipt costs) feed no check yet: when mi
 
 ### Done
 
-- `.github/workflows/bistrack-scheduled-pull.yml`: pulls SmartView 894 on weekdays at 11:00 UTC, by hand (workflow_dispatch) and on this pull request. Prints one line, `SmartView 894 rows=N pages=P complete=PASS|FAIL`. Fails if the pull fails, is incomplete or has 0 rows. Nothing is uploaded.
+- `.github/workflows/bistrack-scheduled-pull.yml`: pulls SmartView 894 on weekdays at 11:12 UTC, by hand (workflow_dispatch) and on this pull request. Prints one line, `SmartView 894 rows=N pages=P complete=PASS|FAIL`. Fails if the pull fails, is incomplete or has 0 rows. Nothing is uploaded.
 - `scripts/scheduled_pull.py` (reuses `bistrack/`, standard library only) and `tests/test_scheduled_pull.py` (6 tests, local fake server). 65 required tests pass locally.
 - Failure email: GitHub's own notifications (no new secrets). A failed scheduled run emails whoever last edited the cron line; a failed manual run emails whoever started it. To test: Actions, bistrack-scheduled-pull, Run workflow, tick simulate_failure.
 - GitHub secrets in place (names only): BISTRACK_API_USERNAME, BISTRACK_API_PASSWORD, BISTRACK_API_BASE_URL (holds the client secret), SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (the last two are for Session 4).
