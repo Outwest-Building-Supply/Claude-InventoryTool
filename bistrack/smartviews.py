@@ -8,6 +8,9 @@ Sources:
 - Same record: the old connector cut 845 off at ~220 rows; 845 is pulled for
   all yards (blank branch filter).
 - original/Planner-Rulebook_Archive_2026-12-05.md: SmartView 837 = open transfers.
+- Hugh's email (2026-12-17): SmartView 907 "Planner - Product Group by Item v1"
+  (filter ProductCode) and 908 "Planner - Open Customer PO Lines v1" (filters
+  Branch, ProductCode, Show; send all three, "" for blanks).
 
 Anything marked TODO is not confirmed: confirm the filter names with Hugh.
 A wrong or missing filter name may make BisTrack return an error or the wrong
@@ -51,6 +54,21 @@ SMARTVIEWS = {
     866: {'name': None, 'filters_confirmed': True,
           'default_filters': {'DateFrom': '', 'DateTo': '', 'Branch': '', 'Supplier': '',
                               'ProductCode': '', 'LatestOnly': ''}},
+    # Hugh's email 2026-12-17 (names, filters and columns): read-only, paging
+    # off, live in Production for the API user.
+    907: {'name': 'Planner - Product Group by Item v1', 'filters_confirmed': True,
+          # ProductCode is "starts with"; "" = every product (about 5,000 rows,
+          # zz_ codes included and flagged).
+          'default_filters': {'ProductCode': ''}},
+    908: {'name': 'Planner - Open Customer PO Lines v1', 'filters_confirmed': True,
+          # All three filters must be sent, "" for blanks. Branch "" = all
+          # yards; ProductCode "" = all. Show "A" (not the default "C"): every
+          # open PO line with its Customer PO Y/N flag, not only the flagged
+          # ones. The planner then sees the transfer-linked lines and the Saved
+          # POs (PO Number 0) itself and decides what to exclude
+          # (planner/sheet.py customer_po_lines_from_sv908), instead of
+          # BisTrack's flag deciding alone; the probe counts both kinds.
+          'default_filters': {'Branch': '', 'ProductCode': '', 'Show': 'A'}},
 }
 
 # Header names that may hold the item code, tried in order (compared without

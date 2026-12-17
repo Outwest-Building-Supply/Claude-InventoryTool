@@ -315,14 +315,44 @@ def check_customer_po(open_po_lines, customer_po_lines):
     """Customer PO lines are not stock: exclude them from on order and cover.
     values['on_order'][(yard, item)] = on order after the exclusion.
 
-    customer_po_lines is today's buyer-maintained list. How customer lines are
-    identified in BisTrack is an open decision (decision record, open items),
-    so every exclusion is also flagged for a person to confirm."""
+    customer_po_lines: {'po', 'yard', 'item', 'qty'} rows, either a list given
+    in the input (the buyer-maintained list) or SV 908's Customer PO = Y lines
+    (planner/sheet.py customer_po_lines_from_sv908, source 'SV 908'). Every
+    exclusion is flagged for a person to confirm (the identification
+    convention is still to be confirmed, decision record open items). Rows
+    from SV 908 may also carry:
+    - keep_on_order: a line linked only to a transfer order (stock bought for
+      another yard). Not excluded; flagged (sheet.SV908_TRANSFER_LINKED_IS_CUSTOMER).
+    - saved: a Saved PO (no PO number yet). SV 846 has open (issued) POs only,
+      so there is nothing on order to exclude it from: flagged, nothing
+      excluded, and it is never matched against another PO.
+    - qty_in_po_unit: the quantity is BisTrack's Open Qty in the PO unit
+      (stock-unit quantity 0, as on Saved POs); flagged.
+    - reason: BisTrack's Customer PO Reason, named in the flag."""
     result = CheckResult('customer_po')
-    remaining = {}
+    remaining, why = {}, {}
     for c in customer_po_lines:
+        unit = '; Saved PO: quantity in PO unit, may differ from stock unit' if c.get('qty_in_po_unit') else ''
+        src = f" ({c['source']}: {c.get('reason') or 'no reason given'})" if c.get('source') else ''
+        if c.get('keep_on_order'):
+            result.add(FLAG, c['item'], c['yard'], f'PO {c["po"]}: {c["qty"]} linked to a transfer '
+                       f'order{src}: kept in on order as stock bought for another yard (RULES.md 6.4, '
+                       f'7.9, 8.5; question for Hugh/Max, not confirmed){unit}',
+                       po=c['po'], kept=c['qty'])
+            continue
+        if c.get('saved'):
+            result.add(FLAG, c['item'], c['yard'], f'Saved PO (no PO number yet): {c["qty"]} of '
+                       f'{c["item"]} is a customer line{src}; nothing excluded, because SV 846 '
+                       f'lists only issued POs, so it is not counted as on order{unit}',
+                       po=c['po'], saved=c['qty'])
+            continue
         key = (c['po'], c['yard'], c['item'])
         remaining[key] = remaining.get(key, 0) + c['qty']
+        w = why.setdefault(key, {'source': c.get('source') or '', 'reasons': [], 'unit': ''})
+        if c.get('reason') and c['reason'] not in w['reasons']:
+            w['reasons'].append(c['reason'])
+        if unit:
+            w['unit'] = unit
     on_order = {}
     for line in open_po_lines:
         key = (line['yard'], line['item'])
@@ -330,14 +360,25 @@ def check_customer_po(open_po_lines, customer_po_lines):
         customer = min(remaining.get(ckey, 0), line['qty'])
         if customer:
             remaining[ckey] -= customer
-            result.add(FLAG, line['item'], line['yard'], f'PO {line["po"]}: {customer} excluded as a '
-                       f'customer order (buyer-maintained list; identification convention open)',
-                       po=line['po'], excluded=customer)
+            w = why.get(ckey) or {}
+            if w.get('source'):
+                text = (f'PO {line["po"]}: {customer} excluded as a customer order ({w["source"]}: '
+                        f'{", ".join(w["reasons"]) or "no reason given"}){w["unit"]}')
+            else:
+                text = (f'PO {line["po"]}: {customer} excluded as a '
+                        f'customer order (buyer-maintained list; identification convention open)')
+            result.add(FLAG, line['item'], line['yard'], text, po=line['po'], excluded=customer)
         on_order[key] = on_order.get(key, 0) + line['qty'] - customer
     for (po, yard, item), left in remaining.items():
         if left > 0:
-            result.add(FLAG, item, yard, f'customer list has {left} of {item} on PO {po} with no '
-                       f'matching open PO line; the list may be stale', po=po, unmatched=left)
+            src = (why.get((po, yard, item)) or {}).get('source')
+            if src:
+                text = (f'{src} has {left} of {item} on PO {po} as a customer line with no '
+                        f'matching open PO line in SV 846; check the PO')
+            else:
+                text = (f'customer list has {left} of {item} on PO {po} with no '
+                        f'matching open PO line; the list may be stale')
+            result.add(FLAG, item, yard, text, po=po, unmatched=left)
     result.values['on_order'] = on_order
     return result
 

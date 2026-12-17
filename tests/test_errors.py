@@ -126,9 +126,10 @@ class TestPastErrors(unittest.TestCase):
         )
         self.assertEqual(result.values['network_supply'], 58)
 
-    @needs_decision('Error 4 convention: how customer PO lines are identified '
-                    '(BisTrack has no PO-to-SO link; reference field or a '
-                    'buyer-maintained list). Decision record, open items.')
+    @needs_decision('Error 4 convention: how customer PO lines are identified. '
+                    'Candidate since 2026-12-17: SmartView 908 "Customer PO" flag '
+                    '(Hugh); to confirm with Max/Hugh, with the transfer-linked '
+                    'lines question. Decision record, open items.')
     def test_error_04_customer_po_not_stock(self):
         """Error 4: customer POs counted as stock (PO 8307).
         Session 7 check: check_customer_po (RULES.md 3.2 open POs; buyers.json

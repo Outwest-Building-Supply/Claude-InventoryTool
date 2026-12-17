@@ -25,7 +25,7 @@ The client can call only these three endpoints. Any other path or method raises 
 | POST | `/api/authenticate/customer` | User token (body: `client_secret`, `username`, `password`, `encrypted`) |
 | POST | `/api/businessintelligence/smartview` | Run a SmartView (body: `SmartViewID`, `SmartViewFilters`, `PagingParameters`) |
 
-The spec says SmartViews run in a read-only mode that blocks updates, inserts and deletes. These SmartView IDs are allowed: **893, 894, 845, 846, 847, 837, 866**. Any other ID raises an error. The client also never follows redirects.
+The spec says SmartViews run in a read-only mode that blocks updates, inserts and deletes. These SmartView IDs are allowed: **893, 894, 845, 846, 847, 837, 866, 907, 908** (907 and 908 added 2026-12-17; the endpoint list is unchanged). Any other ID raises an error. The client also never follows redirects.
 
 All other requests use the token as `Authorization: Bearer <token>`. The token is held in memory and never printed.
 
@@ -54,7 +54,10 @@ From `bistrack/smartviews.py`:
 
 - **894** "Planner - Item by Yard Summary v1": `Branch`, `Supplier`, `ProductCode`, all `""`. Hugh confirmed these: send all three, with `""` for blanks.
 - **845**: all yards, using a blank `Branch` filter. **TODO: confirm the filter name with Hugh.**
-- **893, 837, 846, 847, 866**: no filters yet. **TODO: confirm the filter names with Hugh.**
+- **893, 837, 846, 847, 866**: no filters yet. **TODO: confirm the filter names with Hugh.** (846, 847 and 866 were confirmed later; see `bistrack/smartviews.py`.)
+- **907** "Planner - Product Group by Item v1" (Hugh, 2026-12-17): `ProductCode` (starts with), `""` = every product. One row per product (about 5,000; zz_ codes included and flagged; some with no product group). Columns Hugh named: ProductID, Product Code, Description, Product Group ID, Product Group, group level 1/2/3 IDs and names (exact headers not confirmed: the one table to fix is `planner/sheet.py` `SV907_COLUMNS`), Product Type Code, Product Type, Special zz, Product Deleted.
+- **908** "Planner - Open Customer PO Lines v1" (Hugh, 2026-12-17): `Branch` (BranchID or branch code, `""` = all yards), `ProductCode` (starts with), `Show` (`"C"` or `""` = customer PO lines only; `"A"` = every open PO line with a "Customer PO" Y/N flag). All three must be sent. The planner sends `Show` = `"A"` so it can see transfer-linked lines and Saved POs itself. Open Stock, Direct and Stock Call Off PO lines with qty outstanding. Customer PO = Y when Direct, linked to a sales order, qty allocated to an order, or a zz_ special-order code ("Customer PO Reason" says which). Saved POs show PO Number 0 and Open Qty Stock Units 0. Header table: `planner/sheet.py` `SV908_COLUMNS`.
+- Both are "paging off" in BisTrack (Hugh). The client still requests pages and stops on a short page; if BisTrack returned all rows on page 1 regardless of page size, page 2 would repeat them and the pull would fail with "paging not advancing" (never a double count). The probe (`scripts/probe_smartviews.py`, pages per view) shows which happens.
 
 ## Login: what the first live run found (2026-12-11)
 
