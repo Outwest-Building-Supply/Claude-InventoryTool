@@ -564,7 +564,7 @@ class TestWorkflow(unittest.TestCase):
         for line in wf.splitlines():
             if 'secrets.SUPABASE' in line:
                 self.assertIn("github.event_name != 'pull_request'", line)
-        self.assertIn("cron: '0 8 * * *'", wf)
+        self.assertIn("cron: '11 8 * * *'", wf)
         self.assertIn('contents: read', wf)
         self.assertNotIn('upload-artifact', wf)
 

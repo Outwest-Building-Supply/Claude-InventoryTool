@@ -168,7 +168,7 @@ Never store a secret (password, key or token) in the repository, logs or this do
 - **Status:** 12/11: login OK, 894 complete (8,959 rows), oversized guard PASS, 845 returns null (pending Hugh).
 
 ### 18. Scheduled BisTrack pull and failure email (Session 3)
-- **What:** GitHub Actions workflow `bistrack-scheduled-pull` pulls SmartView 894 on weekdays at 11:00 UTC (and by hand) and reports only rows, pages and PASS/FAIL. Failure email uses GitHub's own notifications, so no extra secrets.
+- **What:** GitHub Actions workflow `bistrack-scheduled-pull` pulls SmartView 894 on weekdays at 11:12 UTC (and by hand) and reports only rows, pages and PASS/FAIL. Failure email uses GitHub's own notifications, so no extra secrets.
 - **Where:** The client's GitHub repository; secrets named in STATUS.md (values entered by Graham).
 - **Who:** Operator builds; Graham confirms the failure email by running the workflow with simulate_failure ticked.
 - **Why:** A failed or cut-off pull is noticed the same day instead of silently stale data.
