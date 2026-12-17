@@ -63,8 +63,12 @@ DATASETS = {
                       "{'yard', 'item', 'po', 'receipt', 'receipt_date', 'qty_received'} "
                       '(no check reads them yet)'),
     'sales_12m': ('SV 894 (Item by Yard Summary, Qty Sold 12M)', "{'yard', 'item', 'sold_12m'}"),
+    # Source: SV 908 Customer PO = Y lines (staging input, 2026-12-17;
+    # customer_po_lines_from_sv908) or a list given in a fixture. The source
+    # text is kept as it was so inputs without 908 give exactly the same output.
     'customer_po_lines': ("buyer-maintained customer PO list (error 4)",
-                          "{'po', 'yard', 'item', 'qty'}"),
+                          "{'po', 'yard', 'item', 'qty'} (+ SV 908: 'source', 'reason', "
+                          "'linked_type', 'saved', 'qty_in_po_unit', 'keep_on_order')"),
     'planner_minmax': ("planner.html min/max (planner/planner_minmax.py; RULES.md 1.6)",
                        "{'yard', 'item', 'min', 'max', 'stock', 'source', 'figures'?}"),
 }
@@ -111,12 +115,13 @@ class SheetInputs:
     source: str = ''
     refusal: str = ''                      # set: the planner must not run (no good night)
     notes: list = field(default_factory=list)     # loader warnings, shown as sheet flags
+    counts: dict = field(default_factory=dict)    # loader counts (e.g. 'sv908'); counts only
 
     def has(self, name):
         return name in self.datasets
 
 
-def _finish_inputs(datasets, source, notes=None, refusal='', reasons=None):
+def _finish_inputs(datasets, source, notes=None, refusal='', reasons=None, counts=None):
     present, missing = {}, {}
     for name, (src, _shape) in DATASETS.items():
         rows = datasets.get(name)
@@ -129,7 +134,7 @@ def _finish_inputs(datasets, source, notes=None, refusal='', reasons=None):
         else:
             present[name] = sorted((dict(r) for r in rows),
                                    key=lambda r: json.dumps(r, sort_keys=True, default=str))
-    return SheetInputs(present, missing, source, refusal, list(notes or []))
+    return SheetInputs(present, missing, source, refusal, list(notes or []), dict(counts or {}))
 
 
 def inputs_from_fixture(data):
@@ -147,10 +152,11 @@ def add_dataset(inputs, name, rows):
     datasets[name] = sorted((dict(r) for r in rows),
                             key=lambda r: json.dumps(r, sort_keys=True, default=str))
     missing = {k: v for k, v in inputs.missing.items() if k != name}
-    return SheetInputs(datasets, missing, inputs.source, inputs.refusal, list(inputs.notes))
+    return SheetInputs(datasets, missing, inputs.source, inputs.refusal, list(inputs.notes),
+                       dict(inputs.counts))
 
 
-def inputs_from_staging(latest_good_night, staging, yards, column_maps=None):
+def inputs_from_staging(latest_good_night, staging, yards, column_maps=None, load_log=None):
     """Inputs from already-fetched Supabase rows (no network here).
 
     latest_good_night: rows of the public.latest_good_night view (0 or 1).
@@ -160,7 +166,15 @@ def inputs_from_staging(latest_good_night, staging, yards, column_maps=None):
     data (a dict keyed by BisTrack header). Rows of other nights are ignored.
     yards: rows of rules/yards.csv (yard_code or branch_id -> yard).
     column_maps: optional {smartview_id: ((dataset, {key: header}), ...)} to
-    replace SV_COLUMNS entries (for example if a view's headers change)."""
+    replace SV_COLUMNS entries (for example if a view's headers change).
+    load_log: rows of public.load_log (optional). Needed only for the
+    optional views (907, 908): their rows are used only when that night's
+    load_log row passed with the same row count (optional_view_rows).
+
+    SV 908 (open customer PO lines, optional): when usable, its Customer PO = Y
+    lines become the customer_po_lines dataset (customer_po_lines_from_sv908).
+    No 908 rows for the night: customer_po_lines stays missing, exactly as
+    before 908 existed (suggest gives "customer PO list not given")."""
     maps = dict(SV_COLUMNS)
     maps.update(column_maps or {})
     if len(latest_good_night) != 1 or latest_good_night[0].get('status') != 'passed':
@@ -189,7 +203,366 @@ def inputs_from_staging(latest_good_night, staging, yards, column_maps=None):
                                sv, r.get('row_num'), notes)
                 if rec is not None:
                     out.append(rec)
-    return _finish_inputs(datasets, f'supabase night {night}', notes, reasons=reasons)
+    counts = {}
+    rows908 = optional_view_rows(SV908, staging, night, load_log, notes)
+    if rows908 is not None:
+        lines, c908, why = customer_po_lines_from_sv908(rows908, yards)
+        counts['sv908'] = c908
+        if why:
+            reasons['customer_po_lines'] = why
+            notes.append(f'customer PO list not loaded: {why}')
+        else:
+            datasets['customer_po_lines'] = lines
+            if datasets.get('open_pos'):
+                c908.update(sv908_match_counts(lines, datasets['open_pos']))
+    return _finish_inputs(datasets, f'supabase night {night}', notes, reasons=reasons,
+                          counts=counts)
+
+
+# ---------------------------------------------------------------------------
+# Optional SmartViews (907, 908): used only when their load passed that night
+# ---------------------------------------------------------------------------
+
+SV907 = 907
+SV908 = 908
+
+
+def _staging_rows(staging, sv):
+    return (staging or {}).get(sv) or (staging or {}).get(str(sv)) or []
+
+
+def optional_view_rows(sv, staging, night, load_log, notes):
+    """Rows of an optional SmartView (907, 908) for `night`, sorted by row_num,
+    or None when the view must be treated as missing for that night.
+
+    The nightly load never fails a night for an optional view
+    (scripts/nightly_load.py), and a failed load can leave some rows behind
+    (nothing is deleted). So the rows are used only when load_log has a row for
+    (night, sv) with status 'pass' and row_count equal to the rows given.
+    No rows for the night: None with no note (the view is simply not loaded,
+    as on every night before 2026-12-17). Rows but no passing load_log row:
+    None with a note (counts only)."""
+    rows = sorted((r for r in _staging_rows(staging, sv) if r.get('night_id') == night),
+                  key=lambda r: r.get('row_num', 0))
+    if not rows:
+        return None
+    logs = [lg for lg in (load_log or []) if lg.get('night_id') == night
+            and str(lg.get('smartview_id')) == str(sv)]
+    if not logs:
+        notes.append(f'SV {sv}: {len(rows)} rows for night {night} but no load_log row for it '
+                     f'given; not used (an optional view is used only when its load passed)')
+        return None
+    log = logs[-1]
+    if log.get('status') != 'pass':
+        notes.append(f'SV {sv}: load_log says the pull failed for night {night}; not used '
+                     f'(treated as not loaded)')
+        return None
+    if log.get('row_count') != len(rows):
+        notes.append(f"SV {sv}: {len(rows)} rows for night {night} but load_log row_count is "
+                     f"{log.get('row_count')}; not used")
+        return None
+    return rows
+
+
+# SV 908 "Planner - Open Customer PO Lines v1" (Hugh 2026-12-17), pulled with
+# Show "A": every open Stock / Direct / Stock Call Off PO line with qty
+# outstanding, and a "Customer PO" Y/N flag. The one table of headers the
+# mapping reads (Hugh's names; confirm from the probe and fix here if they
+# differ). Every header here is needed: if one is missing from the view, the
+# customer PO list is treated as not loaded (today's behaviour), never guessed.
+# 'branch_id' is tried first (yards.branch_id, like 846); 'branch_code'
+# (yards.yard_code) only when the view has no Branch ID column.
+SV908_COLUMNS = {
+    'po': 'PO Number',
+    'branch_id': 'Branch ID',
+    'branch_code': 'Branch Code',
+    'item': 'Product Code',
+    'open_qty': 'Open Qty',                    # in the PO unit
+    'open_qty_stock': 'Open Qty Stock Units',  # in the stock unit (846 'Stock Qty Outstanding')
+    'linked_type': 'Linked Order Type',
+    'reason': 'Customer PO Reason',
+    'customer_po': 'Customer PO',              # Y / N
+}
+_SV908_NEEDED = ('po', 'item', 'open_qty', 'open_qty_stock', 'linked_type', 'reason',
+                 'customer_po')
+
+# Hugh's question (2026-12-17): should PO lines flagged Customer PO = Y only
+# because they are linked to a TRANSFER order (stock bought at one yard for
+# another yard) count as customer orders? The rules read as stock (STATUS.md
+# "SmartViews 907 and 908": RULES.md 6.4, 7.9, 8.5 and 17), so the default
+# keeps them in on order and flags them. Set True to exclude them like other
+# customer lines. Open question for Max/Hugh until confirmed.
+SV908_TRANSFER_LINKED_IS_CUSTOMER = False
+# A line is "transfer-linked only" when Linked Order Type is this value and the
+# reason names nothing else. Reason words that mean another reason (drop-ship,
+# special-order code) keep it a customer line. Hugh's reason labels are not
+# confirmed: the probe prints their counts; fix these words after it.
+SV908_TRANSFER_TYPE = 'transfer'
+SV908_OTHER_REASON_WORDS = ('direct', 'drop', 'special', 'zz')
+SAVED_PO_UNIT_FLAG = 'Saved PO: quantity in PO unit, may differ from stock unit'
+_YES = ('Y', 'YES', 'TRUE', '1')
+_NO = ('N', 'NO', 'FALSE', '0', '')
+
+
+def _yes_no(value):
+    v = '' if value is None else str(value).strip().upper()
+    if v in _YES:
+        return True
+    if v in _NO:
+        return False
+    return None
+
+
+def _num_or_none(value):
+    try:
+        return R.number(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def _is_saved_po(po):
+    """Saved POs show PO Number 0 (Hugh 2026-12-17); blank is read the same way."""
+    n = _num_or_none(po)
+    return str(po or '').strip() == '' or n == 0
+
+
+def customer_po_lines_from_sv908(rows, yards):
+    """SV 908 rows (one night, already passed optional_view_rows) to the
+    customer_po_lines dataset: {'po', 'yard', 'item', 'qty'} plus, for the
+    check's wording and handling, 'source' ('SV 908'), 'reason',
+    'linked_type', 'saved', 'qty_in_po_unit', 'keep_on_order'.
+
+    - Only Customer PO = Y lines are customer lines; N lines are counted.
+    - Yard: Branch ID through yards.branch_id (as 846), else Branch Code
+      through yards.yard_code. Unknown: row not used, counted and noted.
+    - Quantity: Open Qty Stock Units (the unit SV 846 uses). When it is 0 or
+      blank and Open Qty > 0 (Saved POs), Open Qty is used and the line says
+      so (SAVED_PO_UNIT_FLAG). No quantity: not used, counted.
+    - Saved PO (PO Number 0 or blank): every Saved PO shows 0, so the line
+      gets its own key ('saved PO, SV 908 row N') and never merges with
+      another Saved PO's line. SV 846 lists open (issued) POs only (RULES.md
+      section 3 item 2: "846, plus 820 for saved/stale POs"), so a Saved
+      customer line has nothing on order to come off: check_customer_po flags
+      it and excludes nothing (no stale-list noise, no wrong exclusion).
+    - Linked Order Type = Transfer with no other reason: keep_on_order True
+      unless SV908_TRANSFER_LINKED_IS_CUSTOMER (flagged by the check).
+    Returns (lines, counts, why): why is set (and lines is None) when a needed
+    header is missing; counts only, no codes, POs, names or quantities."""
+    counts = {'rows': len(rows), 'customer_y': 0, 'customer_n': 0, 'flag_unreadable': 0,
+              'customer_lines': 0, 'transfer_linked_kept': 0, 'transfer_linked_excluded': 0,
+              'saved_po_lines': 0, 'saved_fallback_qty': 0, 'no_qty': 0, 'no_item': 0,
+              'unknown_branch': 0,
+              'excluded_lines': 0}
+    headers = set()
+    for r in rows:
+        headers.update((r.get('data') or {}).keys())
+    lacking = [SV908_COLUMNS[k] for k in _SV908_NEEDED if SV908_COLUMNS[k] not in headers]
+    use_id = SV908_COLUMNS['branch_id'] in headers
+    if not use_id and SV908_COLUMNS['branch_code'] not in headers:
+        lacking.append(f"{SV908_COLUMNS['branch_id']} or {SV908_COLUMNS['branch_code']}")
+    if lacking:
+        counts['missing_columns'] = len(lacking)
+        return None, counts, 'SV 908 has no ' + ', '.join(repr(h) for h in lacking) + ' column'
+    active = [y for y in yards if R.is_active(y)]
+    by_branch = {_branch_key(y.get('branch_id')): y['yard'] for y in active
+                 if _branch_key(y.get('branch_id'))}
+    by_code = {str(y['yard_code']).strip(): y['yard'] for y in active}
+    lines = []
+    for r in rows:
+        d = r.get('data') or {}
+        flag = _yes_no(d.get(SV908_COLUMNS['customer_po']))
+        if flag is None:
+            counts['flag_unreadable'] += 1
+            continue
+        if not flag:
+            counts['customer_n'] += 1
+            continue
+        counts['customer_y'] += 1
+        if use_id:
+            yard = by_branch.get(_branch_key(d.get(SV908_COLUMNS['branch_id'])))
+        else:
+            yard = by_code.get(str(d.get(SV908_COLUMNS['branch_code']) or '').strip())
+        if yard is None:
+            counts['unknown_branch'] += 1
+            continue
+        item = str(d.get(SV908_COLUMNS['item']) or '').strip()
+        stock_qty = _num_or_none(d.get(SV908_COLUMNS['open_qty_stock']))
+        po_qty = _num_or_none(d.get(SV908_COLUMNS['open_qty']))
+        in_po_unit = False
+        if stock_qty is not None and stock_qty > 0:
+            qty = stock_qty
+        elif po_qty is not None and po_qty > 0:
+            qty, in_po_unit = po_qty, True
+            counts['saved_fallback_qty'] += 1
+        else:
+            counts['no_qty'] += 1
+            continue
+        if not item:
+            counts['no_item'] += 1
+            continue
+        po_raw = d.get(SV908_COLUMNS['po'])
+        saved = _is_saved_po(po_raw)
+        reason = str(d.get(SV908_COLUMNS['reason']) or '').strip()
+        linked = str(d.get(SV908_COLUMNS['linked_type']) or '').strip()
+        transfer_only = (linked.lower() == SV908_TRANSFER_TYPE
+                         and not item.lower().startswith('zz')
+                         and not any(w in reason.lower() for w in SV908_OTHER_REASON_WORDS))
+        keep = transfer_only and not SV908_TRANSFER_LINKED_IS_CUSTOMER
+        if transfer_only:
+            counts['transfer_linked_kept' if keep else 'transfer_linked_excluded'] += 1
+        if saved:
+            counts['saved_po_lines'] += 1
+            po = f"saved PO, SV 908 row {r.get('row_num')}"
+        else:
+            n = _num_or_none(po_raw)
+            po = str(int(n)) if n is not None and float(n).is_integer() else str(po_raw).strip()
+        counts['customer_lines'] += 1
+        if not keep and not saved:
+            counts['excluded_lines'] += 1
+        lines.append({'po': po, 'yard': yard, 'item': item, 'qty': qty, 'source': 'SV 908',
+                      'reason': reason, 'linked_type': linked, 'saved': saved,
+                      'qty_in_po_unit': in_po_unit, 'keep_on_order': keep})
+    return lines, counts, ''
+
+
+def sv908_match_counts(customer_lines, open_pos):
+    """How many customer lines (not saved, not kept in on order) find an open
+    PO line in SV 846 on (PO, yard, item), and how many 846 lines have a
+    customer line. Counts only."""
+    pos = {(str(p['po']).strip(), p['yard'], p['item']) for p in open_pos}
+    cust = {(str(c['po']).strip(), c['yard'], c['item']) for c in customer_lines
+            if not c.get('saved') and not c.get('keep_on_order')}
+    return {'matched_846': len(cust & pos), 'unmatched_846': len(cust - pos),
+            'open_po_lines_with_customer_line': len(pos & cust)}
+
+
+# SV 907 "Planner - Product Group by Item v1" (Hugh 2026-12-17), one row per
+# product. The one table of item fields filled from it: field -> header names
+# tried in order (compared without case, spaces or underscores). The group
+# level headers are NOT confirmed: fix them here after the probe. A field whose
+# header is missing is counted and left unfilled (never guessed).
+SV907_CODE_HEADERS = ('Product Code',)
+SV907_COLUMNS = {
+    'product_id': ('ProductID', 'Product ID'),
+    'description': ('Description',),
+    'product_group_id': ('Product Group ID',),
+    'product_group': ('Product Group', 'Product Group Name'),
+    'group_l1_id': ('Group L1 ID', 'Product Group L1 ID', 'Level 1 ID', 'L1 ID'),
+    'group_l1': ('Group L1', 'Group L1 Name', 'Product Group L1', 'Level 1', 'L1 Name', 'L1'),
+    'group_l2_id': ('Group L2 ID', 'Product Group L2 ID', 'Level 2 ID', 'L2 ID'),
+    'group_l2': ('Group L2', 'Group L2 Name', 'Product Group L2', 'Level 2', 'L2 Name', 'L2'),
+    'group_l3_id': ('Group L3 ID', 'Product Group L3 ID', 'Level 3 ID', 'L3 ID'),
+    'group_l3': ('Group L3', 'Group L3 Name', 'Product Group L3', 'Level 3', 'L3 Name', 'L3'),
+    'product_type_code': ('Product Type Code',),
+    'product_type': ('Product Type',),
+    'special_zz': ('Special zz', 'Special ZZ', 'SpecialZZ'),
+    'product_deleted': ('Product Deleted',),
+}
+# Never filled from 907 (routing keys). original/gen.py cat() needs the
+# planner's line group and hub department, which 907 does not carry, so no
+# exact map from a 907 product group to a routing category exists (STATUS.md).
+SV907_NEVER_FILLS = ('category', 'hub_group')
+
+
+def _norm_header(h):
+    return str(h).replace(' ', '').replace('_', '').lower()
+
+
+def sv907_header_map(headers):
+    """{field: header found} for SV907_COLUMNS (+ '_code'), missing fields left out."""
+    norm = {_norm_header(h): h for h in headers}
+    out = {}
+    for fld, cands in (('_code', SV907_CODE_HEADERS),) + tuple(SV907_COLUMNS.items()):
+        for c in cands:
+            if _norm_header(c) in norm:
+                out[fld] = norm[_norm_header(c)]
+                break
+    return out
+
+
+def items_from_sv907(latest_good_night, staging, items, load_log=None, notes=None):
+    """Fill blank or missing product group fields (SV907_COLUMNS) per item
+    code from the latest good night's SV 907 rows (pure; no network).
+
+    Precedence: an explicit non-blank value in `items` always wins, so the
+    caller runs this AFTER the SV 894 and planner.html fills (description:
+    input > 894 > 907). 'category' and 'hub_group' are never filled
+    (SV907_NEVER_FILLS). Codes match on strip().upper() to an existing key;
+    new entries use 907's spelling. Rows of one code that disagree on a field
+    leave it blank (rule 11) and are counted. A header that is missing is
+    counted per field and nothing is guessed. Optional view: used only when
+    optional_view_rows() accepts it. Returns (items, counts); counts only."""
+    out = {code: dict(d or {}) for code, d in (items or {}).items()}
+    counts = {'rows': 0, 'codes': 0, 'duplicate_codes': 0, 'missing_headers': 0,
+              'with_product_group': 0, 'special_zz': 0, 'product_deleted': 0}
+    for fld in SV907_COLUMNS:
+        counts[f'filled_{fld}'] = 0
+        counts[f'conflict_{fld}'] = 0
+    notes = notes if notes is not None else []
+    if len(latest_good_night) != 1 or latest_good_night[0].get('status') != 'passed':
+        return out, counts
+    night = latest_good_night[0]['id']
+    rows = optional_view_rows(SV907, staging, night, load_log, notes)
+    if rows is None:
+        return out, counts
+    counts['rows'] = len(rows)
+    headers = set()
+    for r in rows:
+        headers.update((r.get('data') or {}).keys())
+    hmap = sv907_header_map(headers)
+    if '_code' not in hmap:
+        counts['missing_headers'] = 1 + sum(1 for f in SV907_COLUMNS if f not in hmap)
+        notes.append('SV 907 has no Product Code column; product groups not filled')
+        return out, counts
+    for fld in SV907_COLUMNS:
+        if fld not in hmap:
+            counts['missing_headers'] += 1
+            notes.append(f'SV 907: no header for {fld} (tried {", ".join(SV907_COLUMNS[fld])}); '
+                         f'not filled')
+    seen, nrows = {}, {}
+    for r in rows:
+        d = r.get('data') or {}
+        code = str(d.get(hmap['_code']) or '').strip()
+        if not code:
+            continue
+        key = code.upper()
+        nrows[key] = nrows.get(key, 0) + 1
+        ent = seen.setdefault(key, {'_spelling': code})
+        for fld, header in hmap.items():
+            if fld == '_code':
+                continue
+            v = str(d.get(header) or '').strip()
+            if v:
+                ent.setdefault(fld, set()).add(v)
+    counts['codes'] = len(seen)
+    counts['duplicate_codes'] = sum(1 for n in nrows.values() if n > 1)
+    index = {str(c).strip().upper(): c for c in out}
+    for key in sorted(seen):
+        ent = seen[key]
+        code = index.get(key) or ent['_spelling']
+        d = out.setdefault(code, {})
+        index[key] = code
+        for fld in SV907_COLUMNS:
+            values = ent.get(fld)
+            if not values or str(d.get(fld) or '').strip():
+                continue   # nothing in 907, or the explicit / earlier value wins
+            if len(values) > 1:
+                counts[f'conflict_{fld}'] += 1
+                continue
+            d[fld] = next(iter(values))
+            counts[f'filled_{fld}'] += 1
+        if str(d.get('product_group') or '').strip():
+            counts['with_product_group'] += 1
+        if _yes_no(d.get('special_zz')):
+            counts['special_zz'] += 1
+        if _yes_no(d.get('product_deleted')):
+            counts['product_deleted'] += 1
+    return out, counts
+
+
+def is_yes(value):
+    """True for a Y / Yes / True / 1 flag value (SV 907 / 908 flags)."""
+    return bool(_yes_no(value))
 
 
 # Item details SV 894 carries (staging data headers). 894 has no category,
@@ -378,7 +751,8 @@ CHECKS = (
     CheckSpec('free_stock', ALL_SHEETS, 'any', ('stock',),
               'RULES.md 3.1: every quantity judged on free stock'),
     CheckSpec('customer_po', ALL_SHEETS, 'any', ('open_pos', 'customer_po_lines'),
-              'error 4: customer PO lines leave on order (buyer-maintained list)'),
+              'error 4: customer PO lines leave on order (SV 908 Customer PO = Y lines, or a '
+              'list given in the input)'),
     CheckSpec('transfers_not_stock', ALL_SHEETS, 'network_supply',
               ('stock', 'open_pos', 'open_transfers', 'customer_po_lines'),
               'error 3: lines that show a network supply must equal free + open POs'),

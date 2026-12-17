@@ -142,7 +142,7 @@ class TestAllowlist(BisTrackTestBase):
         self.assertEqual(len(self.fake.requests), before)
 
     def test_allowlists_match_spec_brief(self):
-        self.assertEqual(ALLOWED_SMARTVIEW_IDS, {893, 894, 845, 846, 847, 837, 866})
+        self.assertEqual(ALLOWED_SMARTVIEW_IDS, {893, 894, 845, 846, 847, 837, 866, 907, 908})
         self.assertEqual(set(smartviews.SMARTVIEWS), set(ALLOWED_SMARTVIEW_IDS))
         self.assertEqual(smartviews.default_filters(894), {'Branch': '', 'Supplier': '', 'ProductCode': ''})
         self.assertEqual(smartviews.default_filters(845), {'Branch': '', 'ProductCode': '', 'Months': ''})
@@ -150,8 +150,27 @@ class TestAllowlist(BisTrackTestBase):
         self.assertEqual(smartviews.default_filters(847), {'Branch': '', 'ProductCode': '', 'Customer': ''})
         self.assertEqual(set(smartviews.default_filters(866)),
                          {'DateFrom', 'DateTo', 'Branch', 'Supplier', 'ProductCode', 'LatestOnly'})
-        for sv in (845, 846, 847, 866):
+        for sv in (845, 846, 847, 866, 907, 908):
             self.assertTrue(smartviews.SMARTVIEWS[sv]['filters_confirmed'])
+        # Hugh 2026-12-17: 907 takes ProductCode only; 908 takes all three, and
+        # the planner pulls Show "A" (every open PO line with its Customer PO flag).
+        self.assertEqual(smartviews.default_filters(907), {'ProductCode': ''})
+        self.assertEqual(smartviews.default_filters(908), {'Branch': '', 'ProductCode': '', 'Show': 'A'})
+        self.assertEqual(smartviews.SMARTVIEWS[907]['name'], 'Planner - Product Group by Item v1')
+        self.assertEqual(smartviews.SMARTVIEWS[908]['name'], 'Planner - Open Customer PO Lines v1')
+
+    def test_new_smartviews_907_908_allowed_endpoints_unchanged(self):
+        # Adding SmartViews never widens the endpoint allowlist (read-only).
+        from bistrack.client import ALLOWED_ENDPOINTS
+        self.assertEqual(ALLOWED_ENDPOINTS, {
+            ('POST', '/api/authenticate'), ('POST', '/api/authenticate/customer'),
+            ('POST', '/api/businessintelligence/smartview')})
+        self.authed()
+        before = len(self.fake.requests)
+        for sv in (906, 909, '907', '908'):
+            with self.assertRaises(DisallowedRequestError):
+                self.client.run_smartview_all(sv, {})
+        self.assertEqual(len(self.fake.requests), before)
 
     def test_base_url_must_be_https_and_is_never_echoed(self):
         for bad in ('not-a-url-SECRETVALUE', 'http://example.com/x', 'ftp://h/x', ''):

@@ -158,6 +158,7 @@ class OrderLine:
     days_left: object = ''
     pack: float = None
     hub_on_hand: float = None
+    item_flags: list = field(default_factory=list)      # from item details (SV 907), see item_flags()
 
     @property
     def kind(self):
@@ -571,6 +572,26 @@ def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_belo
     return out
 
 
+# SV 907 item flags (2026-12-17). Flags only: no line is moved or dropped.
+DELETED_FLAG = ('SV 907: product deleted in BisTrack (Product Deleted = Y); check the item is '
+                'still wanted before ordering')
+SPECIAL_ZZ_FLAG = ('SV 907: special-order code (Special zz = Y). original/gen.py:251 leaves zz '
+                   'codes off the order sheets ("Special orders (zz_SO) ... aren\'t on here", '
+                   'gen.py:589, 726); not applied here (no rules-table row yet): check before '
+                   'ordering')
+
+
+def item_flags(d):
+    """Flags from an item's details: Product Deleted = Y and Special zz = Y
+    (SV 907). Items without these fields (no 907) give none."""
+    out = []
+    if S.is_yes(d.get('product_deleted')):
+        out.append(DELETED_FLAG)
+    if S.is_yes(d.get('special_zz')):
+        out.append(SPECIAL_ZZ_FLAG)
+    return out
+
+
 def _request(yard, item, d, rt, run_date):
     line_cat = (d.get('hub_group') or '') if d.get('category') == 'hub' else (d.get('category') or '')
     return line_cat, {'item': item, 'yard': yard, 'from_yard': rt.from_yard, 'kind': rt.kind,
@@ -690,7 +711,8 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
         days_left=days_left(stock.get('on_hand') if stock else None,
                             sales.get('sold_12m') if sales else None),
         pack=(f.get('pack') or {}).get('multiple'),
-        hub_on_hand=sender.get('on_hand') if sender else None)
+        hub_on_hand=sender.get('on_hand') if sender else None,
+        item_flags=item_flags(d))
 
 
 def _draft_line(ln, sheet_type, hub_sheet):
@@ -854,7 +876,7 @@ def _line_cells(ln, xfer):
     note = _join(ln.route.notes + ([f"rules: {', '.join(rids)}"] if rids else []))
     if ln.route.from_yard and ln.in_check:
         note = _join([f'transfer from {ln.route.from_yard}', note])
-    flag = _join(ln.check_reasons + ln.review)
+    flag = _join(ln.check_reasons + ln.review + ln.item_flags)
     pack = ln.hub_on_hand if xfer else ln.pack
     sugg = ln.suggested if ln.suggested is not None else ''
     return [ln.item, ln.description, ln.seller, ln.on_hand, ln.on_order, ln.min, ln.max,

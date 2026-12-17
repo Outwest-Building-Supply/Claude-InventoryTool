@@ -28,7 +28,9 @@ ALLOWED_ENDPOINTS = frozenset({
     ('POST', '/api/businessintelligence/smartview'),
 })
 
-ALLOWED_SMARTVIEW_IDS = frozenset({893, 894, 845, 846, 847, 837, 866})
+# 907 and 908 added 2026-12-17 (Hugh: read-only SmartViews, live for the API user).
+# SmartView IDs only: the endpoint list above is never widened.
+ALLOWED_SMARTVIEW_IDS = frozenset({893, 894, 845, 846, 847, 837, 866, 907, 908})
 
 # Public Swagger host (not a secret).
 EXPECTED_BASE_URL = 'https://outwestsupplyportalsso.epicoranywhere.com/bistrackwebstoreapi'

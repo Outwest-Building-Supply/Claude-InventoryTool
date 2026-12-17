@@ -14,9 +14,24 @@ What a real run does:
 3. For each view that pulled complete with rows, inserts the rows into
    bistrack_sv<ID> in batches (night_id, row_num, data jsonb keyed by header).
 4. Inserts one load_log row per view (counts, pass/fail, error without data).
-5. Sets the night to 'passed' only if every view pulled complete with >0 rows
-   and every insert succeeded; otherwise 'failed'. A view that returns JSON null
-   (filters not confirmed, like 845) is a failed pull, so the night fails.
+5. Sets the night to 'passed' only if every view in SMARTVIEWS pulled complete
+   with >0 rows and every insert succeeded; otherwise 'failed'. A view that
+   returns JSON null (filters not confirmed, like 845) is a failed pull, so the
+   night fails.
+
+Optional views (OPTIONAL_SMARTVIEWS: 907 and 908, added 2026-12-17) are pulled
+after the six and never decide the night:
+- Table missing (migration 20261217000000_sv907_sv908 not applied yet): the
+  first insert gets PGRST205 / 42P01; the line says "sv907 table missing,
+  skipped", no load_log row is written (the old load_log check would refuse
+  907/908 anyway) and the night is decided by the six alone.
+- Pull or insert failed with the table present: a load_log row with status
+  'fail' (when the insert of that row works), an error line, and the night is
+  NOT failed. Rows inserted before a failed batch may stay (nothing is ever
+  deleted), so the planner uses an optional view's rows only when its load_log
+  row for that night passed and its row_count equals the rows it reads
+  (planner/sheet.py optional_view_rows); otherwise it treats the dataset as
+  missing for that night, which is today's behaviour.
 
 The planner reads public.latest_good_night and refuses to run when it is empty
 (the latest night is running or failed). See the migration
@@ -63,10 +78,15 @@ from bistrack.smartviews import default_filters  # noqa: E402
 
 # Order of the nightly pulls. Every one must pass for the night to pass.
 SMARTVIEWS = (893, 894, 846, 847, 837, 866)
+# Pulled after SMARTVIEWS; their result never changes the night's pass/fail
+# (module docstring). 907 product groups, 908 open customer PO lines.
+OPTIONAL_SMARTVIEWS = (907, 908)
 # The view --simulate-failure forces to fail (no BisTrack call is made for it).
 SIMULATED_FAILURE_VIEW = 866
 BATCH_SIZE = 500
 TABLES_MISSING_MSG = 'tables missing, skipping load'
+# load_view() result when an optional view's staging table does not exist.
+TABLE_MISSING = object()
 
 _LOCAL_TEST_HOSTS = ('127.0.0.1', 'localhost')
 _SAFE_CODE = re.compile(r'^[A-Za-z0-9_]{1,12}$')
@@ -206,13 +226,19 @@ def pull_view(client, sv, out_dir):
 
 
 def view_line(r):
-    return (f"SmartView {r['smartview']} rows={r['rows']} pages={r['pages']} "
-            f"complete={'PASS' if r['complete'] and r['rows'] > 0 else 'FAIL'} "
-            f"load={'PASS' if r['ok'] else 'FAIL'}")
+    line = (f"SmartView {r['smartview']} rows={r['rows']} pages={r['pages']} "
+            f"complete={'PASS' if r['complete'] and r['rows'] > 0 else 'FAIL'} ")
+    if r.get('skipped'):
+        return line + f"load=SKIPPED (sv{r['smartview']} table missing, skipped; optional view)"
+    line += f"load={'PASS' if r['ok'] else 'FAIL'}"
+    if r.get('optional') and not r['ok']:
+        line += ' (optional view: the night is not failed)'
+    return line
 
 
-def load_view(db, night_id, r):
-    """Insert the view's rows in batches. Returns an error string or None."""
+def load_view(db, night_id, r, optional=False):
+    """Insert the view's rows in batches. Returns an error string or None;
+    TABLE_MISSING for an optional view whose staging table does not exist."""
     header = r['columns']
     table = table_for(r['smartview'])
     rows = r['data']
@@ -222,6 +248,10 @@ def load_view(db, night_id, r):
                  for i, row in enumerate(rows[start:start + BATCH_SIZE])]
         try:
             db.insert(table, batch)
+        except TablesMissingError as e:
+            if optional and start == 0:
+                return TABLE_MISSING
+            return f'{type(e).__name__}: {e} (batch starting at row {start + 1})'
         except SupabaseError as e:
             return f'{type(e).__name__}: {e} (batch starting at row {start + 1})'
     return None
@@ -261,7 +291,8 @@ def run(args, env, out):
         login_error = f'login failed: {type(e).__name__}: {e}'
 
     results = []
-    for sv in SMARTVIEWS:
+    for sv in SMARTVIEWS + OPTIONAL_SMARTVIEWS:
+        optional = sv in OPTIONAL_SMARTVIEWS
         if args.simulate_failure and sv == SIMULATED_FAILURE_VIEW:
             r = {'smartview': sv, 'rows': 0, 'total_count': None, 'pages': 0, 'complete': False,
                  'columns': None, 'data': None, 'error': 'simulated failure (--simulate-failure)'}
@@ -270,10 +301,13 @@ def run(args, env, out):
                  'columns': None, 'data': None, 'error': login_error}
         else:
             r = pull_view(client, sv, out_dir)
+        r['optional'] = optional
         if r['error'] is None and db is not None:
-            r['error'] = load_view(db, night_id, r)
+            r['error'] = load_view(db, night_id, r, optional)
+            if r['error'] is TABLE_MISSING:
+                r['error'], r['skipped'] = None, True
         r['data'] = None  # row data is not kept past the insert
-        if db is not None:
+        if db is not None and not r.get('skipped'):
             log = {'night_id': night_id, 'smartview_id': sv, 'pulled_at': _now(),
                    'row_count': r['rows'], 'total_count': r['total_count'], 'pages': r['pages'],
                    'complete': r['complete'], 'column_names': r['columns'],
@@ -286,13 +320,21 @@ def run(args, env, out):
         results.append(r)
         out.append(view_line(r))
         if r['error']:
-            print(f"ERROR: SmartView {sv}: {r['error']}", file=sys.stderr)
+            kind = 'WARNING' if optional else 'ERROR'
+            extra = ' (optional view: the night is not failed)' if optional else ''
+            print(f"{kind}: SmartView {sv}: {r['error']}{extra}", file=sys.stderr)
 
-    passed = all(r['ok'] for r in results)
-    failed_views = [str(r['smartview']) for r in results if not r['ok']]
-    note = (f'{len(results)} of {len(results)} views passed' if passed
-            else f"{len(results) - len(failed_views)} of {len(results)} views passed; "
+    required = [r for r in results if not r['optional']]
+    passed = all(r['ok'] for r in required)
+    failed_views = [str(r['smartview']) for r in required if not r['ok']]
+    note = (f'{len(required)} of {len(required)} views passed' if passed
+            else f"{len(required) - len(failed_views)} of {len(required)} views passed; "
                  f"failed: {', '.join(failed_views)}")
+    opt = [f"{r['smartview']} " + ('skipped (table missing)' if r.get('skipped')
+                                   else 'passed' if r['ok'] else 'failed')
+           for r in results if r['optional']]
+    if opt:
+        note += '; optional (not counted): ' + ', '.join(opt)
     if args.simulate_failure:
         note += ' (simulated failure run)'
     if dry_run:
