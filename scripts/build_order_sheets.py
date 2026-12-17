@@ -15,18 +15,20 @@ network, Supabase or BisTrack call):
             exit 2 (same rule as planner.sheet.inputs_from_staging).
 
 items: {code: {"description", "vendor", "category" (gen.py cat() key), "hub_group",
-"unit_cost", "abc", "vendor_rule"}}. An item with no entry is routed to the Unrouted
+"unit_cost" (one cost for every yard), "unit_cost_by_yard" {yard: cost}, "abc",
+"vendor_rule"}}. An item with no entry is routed to the Unrouted
 review file, never guessed. Staging input only: a blank or missing description or vendor
 is filled from the latest good night's SV 894 rows (Description, Main Supplier); an
 explicit items value wins, and 894 rows that disagree for a code leave the field blank
-(counted, not printed). 894 has no category, unit cost or ABC, so those are never filled.
+(counted, not printed). 894 has no category, unit cost or ABC, so those are never filled (--planner-html fills them).
 Fixture input: items are used as given.
 
 --planner-html PATH (optional): Max's planner page (planner.html), outside this repository.
 It is despiked (original/despike.py logic) and the planner's own min/max is computed
 (planner/planner_minmax.py, the page engine with its default settings, as original/calc.js
 runs it). Items with no active override then use the planner min/max (RULES.md 1.6), and blank
-item 'category' / 'hub_group' / 'abc_by_yard' are filled from it (explicit input and SV 894
+item 'category' / 'hub_group' / 'abc_by_yard' / 'unit_cost_by_yard' (the page's cost per yard; a
+missing, zero or conflicting cost stays blank and is counted) are filled from it (explicit input and SV 894
 fills stay as they are; yards that disagree leave the field blank). One counts-only line is
 printed; no item code, number per item, name or dollar amount.
 
@@ -124,7 +126,10 @@ def main(argv=None):
               f"items_given_category={icounts['category_filled']} "
               f"category_conflicts={icounts['category_conflict']} "
               f"hub_group_filled={icounts['hub_group_filled']} "
-              f"hub_group_conflicts={icounts['hub_group_conflict']}")
+              f"hub_group_conflicts={icounts['hub_group_conflict']} "
+              f"unit_cost_filled={icounts['cost_filled']} unit_cost_missing={icounts['cost_missing']} "
+              f"unit_cost_conflicts={icounts['cost_conflict']} "
+              f"unit_cost_hub_borrowed={icounts['cost_hub_borrowed']}")
     result = O.build_order_sheets(inputs, items, run_date,
                                   review_bistrack_below_min=not args.no_bistrack_review)
     names = O.write_sheets(result, args.out)
@@ -135,7 +140,8 @@ def main(argv=None):
     for s in summ['sheets']:
         blocked = f" BLOCKED: {', '.join(s['blocked_sections'])}" if s['blocked_sections'] else ''
         print(f"{s['file']}: po_lines={s['po_lines']} transfer_lines={s['transfer_lines']} "
-              f"check_lines={s['check_lines']} po_dollars={s['po_dollars']:.0f}{blocked}")
+              f"check_lines={s['check_lines']} po_dollars={s['po_dollars']:.0f} "
+              f"po_costed={s['po_lines_costed']} po_no_cost={s['po_lines_no_cost']}{blocked}")
     print('not on a sheet: ' + ', '.join(f'{k}={v}' for k, v in summ['not_on_sheets'].items()))
     print(f'{len(names)} order sheets in {args.out}')
     print(f'summary page: {html_name}')

@@ -1,5 +1,25 @@
 # Status
 
+## Unit cost from planner.html (2026-12-16)
+
+**Branch:** `planner-unit-cost-1216`. No `rules/*.csv`, migration, workflow, `bistrack/` or `original/` file changed; no check changed; no test weakened. No network, Supabase or BisTrack call. No Outwest data in the repository.
+
+**What is built.**
+- `planner/planner_minmax.py`: each planner row carries `uc`, the page's cost per unit (its 24-month average cost; the unit the page's min/max, and so every suggested quantity from it, is in). Only a number above zero is a cost (`page_unit_cost`); blank, 0, NaN, negative or text is no cost. `items_from_planner` now also fills `unit_cost_by_yard` {yard: cost} for each item. It is per yard because the page's cost differs by yard.
+- Not filled, and counted: no cost above zero on the page (`cost_missing`); the page has two rows for one yard and item with different costs (`cost_conflict`); a synthetic hub row (the hub yard has no row of its own, so the page copies the first spoke's cost onto it) unless every spoke with a cost agrees (`cost_hub_borrowed`). An explicit `unit_cost` on the item, or an explicit by-yard cost, always wins and nothing is filled over it.
+- `planner/order_sheets.py`: a line's cost is its yard's `unit_cost_by_yard`, else the item's `unit_cost`, else none. Zero, negative, blank, NaN or text is no cost (a cost of 0 used to read as a free item with a $0 line). A line with no cost is not in the PO total and the vendor band says "N lines with no cost" (as before). `sheet_counts` gains `po_lines_costed` and `po_lines_no_cost`.
+- `planner/order_summary.py`: when any PO line has no cost, one sentence under the cards says how many, so the purchase total is not read as complete.
+- `scripts/build_order_sheets.py`: the `planner.html:` line adds `unit_cost_filled`, `unit_cost_missing`, `unit_cost_conflicts`, `unit_cost_hub_borrowed`; each sheet line adds `po_costed` and `po_no_cost`. Counts only.
+- Tests: `tests/test_unit_cost.py` (23 tests, made-up data).
+
+**Real data (latest load, 2026-12-16 12:38).** 4,032 planner rows: cost filled for 3,886 (yard, item) pairs, 68 have no cost on the page, 0 conflict, 78 hub rows left blank (the spokes' costs disagree). Of 201 PO lines, 181 have a cost and 20 do not (16 hub rows with disagreeing spoke costs, 3 with no page cost, 1 not in the page). 12 of 14 sheets have a non-zero PO total; the other two have no PO lines (hub, blocked; unrouted review).
+
+**Choices to confirm.**
+1. The cost is the page's 24-month average cost per page unit. It is not the latest receipt cost (SV 866 would be that; no check uses it yet).
+2. A hub line whose spokes disagree on cost gets no cost rather than the first spoke's (the page's own rule). A rule for it (average? the hub's own latest cost?) is for Max.
+3. An override may be in a different unit from the page's; its dollars would then be wrong. The page's unit (`u`) is not compared with a stock unit because SV 894 has none in these datasets.
+4. The line cost is a guide for the buyer, not the price on the PO. PO totals exclude lines to check and transfers.
+
 ## Planner min/max and categories from planner.html (2026-12-16)
 
 **Branch:** `planner-minmax-1216`. No `rules/*.csv`, migration, workflow, `bistrack/` or `original/` file changed; no check changed; no test weakened. No network, Supabase or BisTrack call. No Outwest data in the repository: the tests use a made-up planner page.
