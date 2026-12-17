@@ -2,7 +2,7 @@
 """Build the weekly buyer order sheets from a local JSON input into a folder.
 
 usage: python3 scripts/build_order_sheets.py INPUT.json --out DIR [--run-date YYYY-MM-DD]
-       [--no-bistrack-review]
+       [--no-bistrack-review] [--planner-html PATH]
 
 INPUT.json is one of two shapes (both already on disk; this script makes no
 network, Supabase or BisTrack call):
@@ -22,6 +22,14 @@ explicit items value wins, and 894 rows that disagree for a code leave the field
 (counted, not printed). 894 has no category, unit cost or ABC, so those are never filled.
 Fixture input: items are used as given.
 
+--planner-html PATH (optional): Max's planner page (planner.html), outside this repository.
+It is despiked (original/despike.py logic) and the planner's own min/max is computed
+(planner/planner_minmax.py, the page engine with its default settings, as original/calc.js
+runs it). Items with no active override then use the planner min/max (RULES.md 1.6), and blank
+item 'category' / 'hub_group' / 'abc_by_yard' are filled from it (explicit input and SV 894
+fills stay as they are; yards that disagree leave the field blank). One counts-only line is
+printed; no item code, number per item, name or dollar amount.
+
 Writes one .xlsx per sheet (buyers, hub, colorists, unrouted review) into DIR and prints
 one line per file (counts only). Also writes order_summary_<run_date>.html into DIR: one
 static review page (planner/order_summary.py; inline CSS, no script, no external links). DIR must be outside this repository (Outwest data does
@@ -38,6 +46,7 @@ if ROOT not in sys.path:
 
 from planner import order_sheets as O  # noqa: E402
 from planner import order_summary as OS  # noqa: E402
+from planner import planner_minmax as PM  # noqa: E402
 from planner import rules as R  # noqa: E402
 from planner import sheet as S  # noqa: E402
 
@@ -66,11 +75,18 @@ def main(argv=None):
     ap.add_argument('--run-date', default=None)
     ap.add_argument('--no-bistrack-review', action='store_true',
                     help='do not list no-override items that SV 893 shows at or below its min')
+    ap.add_argument('--planner-html', default=None,
+                    help="Max's planner page (outside the repository): use its min/max and item "
+                         'categories for items with no override')
     args = ap.parse_args(argv)
 
     if inside_repo(args.out):
         print('refusing to write order sheets inside the repository; choose an --out folder '
               'outside it', file=sys.stderr)
+        return 2
+    if args.planner_html and inside_repo(args.planner_html):
+        print('refusing to read planner.html from inside the repository (Outwest data does not go '
+              'into git); keep it outside and pass that path', file=sys.stderr)
         return 2
     with open(args.input) as f:
         data = json.load(f)
@@ -88,6 +104,27 @@ def main(argv=None):
         staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
         items, counts = S.items_from_sv894(sb.get('latest_good_night') or [], staging, items)
         print('SV 894 item details: ' + ', '.join(f'{k}={v}' for k, v in counts.items()))
+    if args.planner_html:
+        try:
+            page = PM.load_planner_page(args.planner_html)
+            report = PM.despike(page.data)
+            prows = PM.compute(page)
+        except PM.PlannerPageError as e:
+            print(f'planner.html not used: {e}. Nothing written.', file=sys.stderr)
+            return 2
+        codes = {}
+        for name in ('stock', 'setup', 'sales_12m'):
+            for r in inputs.datasets.get(name, []):
+                codes.setdefault(PM.code_key(r.get('item')), r.get('item'))
+        inputs = S.add_dataset(inputs, 'planner_minmax', PM.planner_dataset(prows, codes))
+        items, icounts = PM.items_from_planner(prows, items, codes)
+        pc = PM.counts(prows, report)
+        print(f"planner.html: planner_rows={pc['planner_rows']} stocked={pc['stocked']} "
+              f"synthetic_hub_rows={pc['synthetic_hub_rows']} despiked_rows={pc['despiked_rows']} "
+              f"items_given_category={icounts['category_filled']} "
+              f"category_conflicts={icounts['category_conflict']} "
+              f"hub_group_filled={icounts['hub_group_filled']} "
+              f"hub_group_conflicts={icounts['hub_group_conflict']}")
     result = O.build_order_sheets(inputs, items, run_date,
                                   review_bistrack_below_min=not args.no_bistrack_review)
     names = O.write_sheets(result, args.out)

@@ -58,9 +58,14 @@ REASONS = [
      'Rounding to whole packs would go over the max. Pick the quantity by hand.'),
     (lambda r: 'no stock row' in r,
      'No stock row for this item at this yard (not read as zero).'),
+    (lambda r: r.startswith('no active minmax override and not in planner.html'),
+     'No approved min/max and the item is not in the planner (planner.html), so no quantity. '
+     'BisTrack shows it at or below its min (for review only).'),
     (lambda r: r.startswith('no active minmax override'),
      'No approved min/max yet and the planner min/max is not rebuilt, so no quantity. '
      'BisTrack shows it at or below its min (for review only).'),
+    (lambda r: 'sender' in r and 'no active min/max override' in r and 'not in planner.html' in r,
+     'The sending yard has no approved min/max and is not in the planner, so no transfer quantity.'),
     (lambda r: 'sender' in r and 'no active min/max override and no BisTrack min/max' in r,
      'The sending yard has no min/max, so no transfer quantity.'),
     (lambda r: 'spare above its min' in r,
@@ -136,6 +141,8 @@ NOT_ON_SHEET = {
         'Item and yard pairs above the minimum, set to 0/0, skipped, or with no sales in 12 months',
     'not judged: no active minmax override (no planner min/max)':
         'Item and yard pairs with no min/max override, not judged because the planner min/max is not rebuilt yet',
+    'not judged: no override and not in planner.html':
+        'Item and yard pairs with no min/max override that are not in the planner (planner.html), not judged',
     'hold: one-time skip until its date': 'Items on a one-time hold until their date',
     'not judged: active override, item not in the stock data (SV 894)':
         'Override rows for items that are not in the stock data',

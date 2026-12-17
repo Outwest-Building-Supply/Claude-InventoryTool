@@ -18,14 +18,18 @@ Nothing here makes drafts.json, an email draft or sends anything.
      "Check before ordering" line;
    - 0 otherwise (above min, 0/0, skip): not on the sheet (counted);
    - a one-time hold: not on the sheet until its date (counted).
-   Items with NO active override get no number: RULES.md 1.6 / 9.1 say
-   min/max comes from the planner (and the overrides), not BisTrack, until
-   Hugh's all-yards load is confirmed; the planner formula (planner.html /
-   calc.js) is not rebuilt. They appear only as "Check before ordering"
-   lines, and only when SV 893 shows the item stocked and the yard's
-   position at or below BisTrack's min (review_bistrack_below_min=True):
-   BisTrack's numbers are named in the reason and never used for a
-   quantity, a Min/Max column or a total.
+   Items with NO active override: RULES.md 1.6 / 9.1 say min/max comes
+   from the planner (and the overrides), not BisTrack. When the optional
+   dataset 'planner_minmax' is given (planner/planner_minmax.py, rebuilt
+   from planner.html), its min/max is used and the line is judged like an
+   override line (a number, or "Check before ordering" with the reason).
+   Items with neither get no number. They appear only as "Check before
+   ordering" lines, and only when SV 893 shows the item stocked and the
+   yard's position at or below BisTrack's min (review_bistrack_below_min=
+   True): BisTrack's numbers are named in the reason and never used for a
+   quantity, a Min/Max column or a total. Otherwise they are counted
+   (NOT_JUDGED_NOT_IN_PLANNER with planner data, NOT_JUDGED_NO_PLANNER
+   without). Seller: items[code]['abc_by_yard'][yard], else 'abc'.
 
 2. Routing (who gets the line), from the rules tables in gen.py's order:
    - hub_items.csv: code rows beat category rows (match on the item's
@@ -101,6 +105,9 @@ STEEL_OVERAGE_MIN = 10   # gen.py:320
 # hub_items source_ref values whose hub min/max already covers all yards
 # (RULES.md 7.5, Prime Source containers): 7.9 would add the spokes on top.
 HUB_MINMAX_COVERS_ALL_YARDS = ('container_items',)
+# Count keys for candidates with no min/max (not on a sheet).
+NOT_JUDGED_NO_PLANNER = 'not judged: no active minmax override (no planner min/max)'
+NOT_JUDGED_NOT_IN_PLANNER = 'not judged: no override and not in planner.html'
 
 PO_HEADER = ['Item', 'Description', 'Seller', 'On hand', 'On order', 'Min', 'Max', 'Days left',
              'Suggested', 'Order', 'Pack', 'Note', 'Flag / reason', 'Line $', 'Ordered']
@@ -187,6 +194,7 @@ class BuyerSheet:
     sections: list = field(default_factory=list)   # [{'section', 'checks_run', 'checks_not_run', 'blocked'}]
     hub_minmax: list = field(default_factory=list)  # hub sheet: GJ hub min/max rows
     short: dict = field(default_factory=dict)       # yard -> short name (yards.csv)
+    planner_minmax: bool = False                    # planner.html min/max given
 
     def lines(self):
         for t in self.tabs:
@@ -599,6 +607,15 @@ def _add_spoke_needs(request, rt, hub, item, d, router, data, rules, run_date):
             f'min/max already covers all yards for this item ({", ".join(conflict)}), 7.9 says the '
             f"hub order adds the yards' shortfalls: not picked (rule 11), question for Max")
         return
+    prow = data.row('planner_minmax', hub, item)
+    if (prow is not None and not router.overrides.get((hub, item))
+            and (prow.get('figures') or {}).get('role') == 'hub'):
+        request['spoke_note'] = (
+            f"hub order: the spokes' shortfalls are not added. {router.short(hub)}'s min/max comes "
+            f"from the planner's hub row (planner.html), which already counts the network's demand; "
+            f"RULES.md 7.9 says the hub order adds the yards' shortfalls: not picked (rule 11), "
+            f'question for Max')
+        return
     needs = []
     for y, srt in spokes:
         _cat, sreq = _request(y, item, d, srt, run_date)
@@ -615,7 +632,9 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
         _add_spoke_needs(request, rt, yard, item, d, router, data, rules, run_date)
     s = suggest(request, data.narrow([item]), rules).as_dict()
     f = s.get('figures') or {}
-    has_ov = bool(overrides.get((yard, item)))
+    planner_given = data.inputs.has('planner_minmax')
+    # A min/max from planner.html is judged like an override (RULES.md 1.6).
+    has_ov = bool(overrides.get((yard, item))) or yard in (f.get('planner_minmax') or {})
     reasons = []
     if s['qty'] is not None and s['qty'] > 0:
         pass
@@ -637,12 +656,14 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
         pos = f.get('position')
         if (review_bt and bt and srow is not None and str(srow.get('stocked', '')).upper().startswith('Y')
                 and bt[0] is not None and pos is not None and pos <= bt[0] and (bt[1] or 0) > 0):
-            reasons.append(f"no active minmax override: no quantity (RULES.md 1.6: min/max from "
-                           f"the planner, not BisTrack, until Hugh's all-yards load is confirmed). "
-                           f"For review only: BisTrack (SV 893) shows min {bt[0]} / max {bt[1]} and "
-                           f"the position is {pos}")
+            head = ('no active minmax override and not in planner.html: no quantity (RULES.md 1.6: '
+                    'min/max from the planner, not BisTrack). ' if planner_given else
+                    "no active minmax override: no quantity (RULES.md 1.6: min/max from "
+                    "the planner, not BisTrack, until Hugh's all-yards load is confirmed). ")
+            reasons.append(head + f"For review only: BisTrack (SV 893) shows min {bt[0]} / max {bt[1]} "
+                           f"and the position is {pos}")
         else:
-            _count(counts, 'not judged: no active minmax override (no planner min/max)')
+            _count(counts, NOT_JUDGED_NOT_IN_PLANNER if planner_given else NOT_JUDGED_NO_PLANNER)
             return None
     if rt.review:
         reasons.insert(0, rt.review)
@@ -660,7 +681,7 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
         yard=yard, item=item, route=rt, description=d.get('description') or '',
         vendor=vendor_name(d.get('vendor')), raw_vendor=d.get('vendor') or '',
         category=d.get('category') or '', line_category=line_cat,
-        seller=SELLER.get((d.get('abc') or '').upper(), ''),
+        seller=SELLER.get(((d.get('abc_by_yard') or {}).get(yard) or d.get('abc') or '').upper(), ''),
         unit_cost=R.number(cost) if cost not in (None, '') else None,
         vendor_rule=d.get('vendor_rule') or '', suggestion=s,
         suggested=s['qty'], check_reasons=reasons,
@@ -730,7 +751,8 @@ def _build_one(key, lines, data, rules, run_date, yards):
     else:
         first = lines[0].route.tab.split(' - ')[0] if lines else 'GJ'
         base = f'Order-Sheet_{first}_{key}'            # gen.py:599-600
-    bs = BuyerSheet(key, who, base, short=dict(yards))
+    bs = BuyerSheet(key, who, base, short=dict(yards),
+                    planner_minmax=data.inputs.has('planner_minmax'))
 
     draft = [ln for ln in lines if not ln.in_check]
     review = [ln for ln in lines if ln.in_check]
@@ -881,6 +903,10 @@ WHAT = ['A suggested stock order for your tab, built from BisTrack on hand, allo
         'suggested number: they are listed under "Check before ordering" (RULES.md 1.6).',
         'Nothing has been ordered and nothing was sent. You review it and place the POs (or transfer '
         'requests) the way you normally do.']
+WHAT_PLANNER = [WHAT[0],
+                'Min and Max come from the approved min/max overrides, else from the planner '
+                '(planner.html, RULES.md 1.6). Items in neither get no suggested number.',
+                WHAT[2]]
 HOW = ['1. Open your tab. Lines are grouped by vendor, with the vendor total in the band row.',
        '2. "Suggested" is the planner\'s number, rounded to the pack where a pack rule exists. '
        '"Order" (and "Send") is blank for you to fill in.',
@@ -908,7 +934,8 @@ def start_rows(bs, run_date):
     if bs.key == UNROUTED:
         rows += [('normal', []), ('check', ['', 'Review list, not an order sheet: these lines could '
                                              'not be given to a buyer. The reason is on each line.'])]
-    for title, text in (('What this is', WHAT), ('How to use it', HOW)):
+    what = WHAT_PLANNER if bs.planner_minmax else WHAT
+    for title, text in (('What this is', what), ('How to use it', HOW)):
         rows += [('normal', []), ('bold', ['', title])] + [('normal', ['', x]) for x in text]
     return rows
 
