@@ -65,10 +65,15 @@ DATASETS = {
     'sales_12m': ('SV 894 (Item by Yard Summary, Qty Sold 12M)', "{'yard', 'item', 'sold_12m'}"),
     'customer_po_lines': ("buyer-maintained customer PO list (error 4)",
                           "{'po', 'yard', 'item', 'qty'}"),
+    'planner_minmax': ("planner.html min/max (planner/planner_minmax.py; RULES.md 1.6)",
+                       "{'yard', 'item', 'min', 'max', 'stock', 'source', 'figures'?}"),
 }
+# Optional datasets: absent means "not given" (not listed as missing), and the
+# builder behaves exactly as it did before they existed.
+OPTIONAL = ('planner_minmax',)
 # An empty list from a SmartView means the pull is missing (a passed night
 # never has an empty view). An empty customer PO list is a real answer: none.
-EMPTY_ALLOWED = ('customer_po_lines',)
+EMPTY_ALLOWED = ('customer_po_lines', 'planner_minmax')
 
 # How staging rows (bistrack_sv<ID>.data, keyed by BisTrack header) map to
 # datasets. Headers for 893 and 837 are the ones recorded in
@@ -115,6 +120,8 @@ def _finish_inputs(datasets, source, notes=None, refusal='', reasons=None):
     present, missing = {}, {}
     for name, (src, _shape) in DATASETS.items():
         rows = datasets.get(name)
+        if rows is None and name in OPTIONAL:
+            continue
         if rows is None:
             missing[name] = f'{src}: {(reasons or {}).get(name, "not loaded")}'
         elif not rows and name not in EMPTY_ALLOWED:
@@ -129,6 +136,18 @@ def inputs_from_fixture(data):
     """Inputs from a saved fixture: {'source', 'datasets': {name: rows or null}}.
     Rows are already in the dataset shapes above (DATASETS)."""
     return _finish_inputs(data.get('datasets') or {}, data.get('source', 'fixture'))
+
+
+def add_dataset(inputs, name, rows):
+    """A copy of inputs with one more dataset (for example the optional
+    planner_minmax rows), sorted the same way as the loaded ones."""
+    if name not in DATASETS:
+        raise ValueError(f'unknown dataset {name!r}')
+    datasets = dict(inputs.datasets)
+    datasets[name] = sorted((dict(r) for r in rows),
+                            key=lambda r: json.dumps(r, sort_keys=True, default=str))
+    missing = {k: v for k, v in inputs.missing.items() if k != name}
+    return SheetInputs(datasets, missing, inputs.source, inputs.refusal, list(inputs.notes))
 
 
 def inputs_from_staging(latest_good_night, staging, yards, column_maps=None):
