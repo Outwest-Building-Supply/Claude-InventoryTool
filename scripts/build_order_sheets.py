@@ -23,6 +23,16 @@ explicit items value wins, and 894 rows that disagree for a code leave the field
 (counted, not printed). 894 has no category, unit cost or ABC, so those are never filled (--planner-html fills them).
 Fixture input: items are used as given.
 
+SmartViews 907 and 908 (2026-12-17; staging input only, optional): "supabase" may also hold
+"load_log" (rows of public.load_log). staging["907"] / staging["908"] are used only when the
+night's load_log row for that view passed with the same row count; otherwise they are treated
+as not loaded (today's behaviour). 908: its Customer PO = Y lines become the customer PO list
+(error 4); without usable 908 rows the list stays "not given", as before. 907: product group
+fields (product_group, group_l1..l3, product_type, special_zz, product_deleted, ...) are filled
+after the 894 and planner.html fills (explicit input > 894 > planner.html > 907); the routing
+'category' and 'hub_group' are never filled from 907 (no documented exact map). One counts-only
+line each; no codes, POs, names or quantities.
+
 --planner-html PATH (optional): Max's planner page (planner.html), outside this repository.
 It is despiked (original/despike.py logic) and the planner's own min/max is computed
 (planner/planner_minmax.py, the page engine with its default settings, as original/calc.js
@@ -59,12 +69,37 @@ def inside_repo(path):
     return p == root or p.startswith(root + os.sep)
 
 
+def category_counts(items, planner_g=None):
+    """Counts only: routing category vs SV 907 product group per item code.
+    No map from 907 to the routing category is used (none is documented), so
+    'only_907' items keep no category (still Unrouted). planner_g: optional
+    {CODE: set of planner.html product groups 'g'}; then 907's product group is
+    compared with it as a vocabulary check (not used for anything)."""
+    out = {'with_category': 0, 'with_907_group': 0, 'both': 0,
+           'only_907_no_category_left_blank': 0, 'category_no_907_group': 0}
+    if planner_g is not None:
+        out.update({'907_vs_planner_g_same': 0, '907_vs_planner_g_differ': 0})
+    for code, d in items.items():
+        cat = str(d.get('category') or '').strip()
+        grp = str(d.get('product_group') or '').strip()
+        out['with_category'] += bool(cat)
+        out['with_907_group'] += bool(grp)
+        out['both'] += bool(cat and grp)
+        out['only_907_no_category_left_blank'] += bool(grp and not cat)
+        out['category_no_907_group'] += bool(cat and not grp)
+        if planner_g is not None and grp:
+            gs = planner_g.get(str(code).strip().upper())
+            if gs:
+                out['907_vs_planner_g_same' if gs == {grp} else '907_vs_planner_g_differ'] += 1
+    return out
+
+
 def load_inputs(data):
     if 'supabase' in data:
         sb = data['supabase'] or {}
         staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
         return S.inputs_from_staging(sb.get('latest_good_night') or [], staging,
-                                     R.load_table('yards'))
+                                     R.load_table('yards'), load_log=sb.get('load_log'))
     if 'datasets' in data:
         return S.inputs_from_fixture(data)
     raise ValueError('input has neither "datasets" (fixture) nor "supabase" (staging rows)')
@@ -101,11 +136,18 @@ def main(argv=None):
         print(f'refused: {inputs.refusal}. Nothing written.', file=sys.stderr)
         return 2
     items = data.get('items') or {}
+    c908 = inputs.counts.get('sv908')
+    if c908 is not None:
+        print('SV 908 customer PO lines: ' + ', '.join(f'{k}={v}' for k, v in c908.items()))
+    elif 'supabase' in data and ((data['supabase'] or {}).get('staging') or {}).get('908'):
+        print('SV 908 customer PO lines: not used for this night (see the "data: SV 908" sheet '
+              'flag); customer PO list not given, as before')
     if 'supabase' in data:
         sb = data['supabase'] or {}
         staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
         items, counts = S.items_from_sv894(sb.get('latest_good_night') or [], staging, items)
         print('SV 894 item details: ' + ', '.join(f'{k}={v}' for k, v in counts.items()))
+    prows_g = None
     if args.planner_html:
         try:
             page = PM.load_planner_page(args.planner_html)
@@ -119,6 +161,11 @@ def main(argv=None):
             for r in inputs.datasets.get(name, []):
                 codes.setdefault(PM.code_key(r.get('item')), r.get('item'))
         inputs = S.add_dataset(inputs, 'planner_minmax', PM.planner_dataset(prows, codes))
+        prows_g = {}
+        for (_y, k), pr in prows.items():
+            for p in [pr] + list(pr.dups):
+                if p.g:
+                    prows_g.setdefault(k, set()).add(p.g)
         items, icounts = PM.items_from_planner(prows, items, codes)
         pc = PM.counts(prows, report)
         print(f"planner.html: planner_rows={pc['planner_rows']} stocked={pc['stocked']} "
@@ -130,6 +177,19 @@ def main(argv=None):
               f"unit_cost_filled={icounts['cost_filled']} unit_cost_missing={icounts['cost_missing']} "
               f"unit_cost_conflicts={icounts['cost_conflict']} "
               f"unit_cost_hub_borrowed={icounts['cost_hub_borrowed']}")
+    if 'supabase' in data:
+        sb = data['supabase'] or {}
+        staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
+        if staging.get(S.SV907):
+            notes907 = []
+            items, c907 = S.items_from_sv907(sb.get('latest_good_night') or [], staging, items,
+                                             sb.get('load_log'), notes907)
+            print('SV 907 product groups: ' + ', '.join(
+                f'{k}={v}' for k, v in c907.items()
+                if not (k.startswith(('filled_', 'conflict_')) and not v)) +
+                f', notes={len(notes907)}')
+            print('categories: ' + ', '.join(f'{k}={v}' for k, v in
+                                             category_counts(items, prows_g).items()))
     result = O.build_order_sheets(inputs, items, run_date,
                                   review_bistrack_below_min=not args.no_bistrack_review)
     names = O.write_sheets(result, args.out)

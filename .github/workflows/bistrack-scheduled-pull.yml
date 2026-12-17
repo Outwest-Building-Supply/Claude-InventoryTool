@@ -25,9 +25,9 @@ name: bistrack-scheduled-pull
 
 on:
   schedule:
-    # Weekdays at 11:00 UTC (early morning Toronto: 6:00 EST / 7:00 EDT).
+    # Weekdays at 11:12 UTC (early morning Toronto: 6:12 EST / 7:12 EDT). Not on the hour: GitHub drops or delays runs at :00.
     # GitHub may start scheduled runs some minutes late.
-    - cron: '0 11 * * 1-5'
+    - cron: '12 11 * * 1-5'
   workflow_dispatch:
     inputs:
       simulate_failure:

@@ -14,9 +14,13 @@ name: bistrack-nightly-load
 # 'passed' only if every pull was complete with rows and every insert
 # succeeded; otherwise 'failed' and the job fails. The planner reads
 # latest_good_night and refuses to run on a night that is not passed.
+# Optional views 907 and 908 (2026-12-17) are pulled after the six and never
+# decide the night: until Graham applies
+# supabase/migrations/20261217000000_sv907_sv908.sql their lines say
+# "sv907 table missing, skipped"; a failed 907/908 pull is logged, not fatal.
 #
 # Triggers:
-# - schedule: every night at 08:00 UTC (real load). Scheduled runs only start
+# - schedule: every night at 08:11 UTC (real load; off the top of the hour, when GitHub queues are busiest). Scheduled runs only start
 #   from main, so nothing runs on a schedule until this file is merged.
 # - workflow_dispatch: dry_run (default true) pulls and counts only;
 #   simulate_failure forces one view to fail so the night is marked failed
@@ -29,7 +33,7 @@ name: bistrack-nightly-load
 
 on:
   schedule:
-    - cron: '0 8 * * *'
+    - cron: '11 8 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
