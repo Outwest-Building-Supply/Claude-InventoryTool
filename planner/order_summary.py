@@ -181,6 +181,10 @@ def render_summary_html(result, sample=False):
         h.append(f'<div class="card"><div class="n">{e(str(n))}</div>'
                  f'<div class="l">{e(label)}</div></div>')
     h.append('</section>')
+    no_cost = sum(c['po_lines_no_cost'] for _, c in rows)
+    if no_cost:
+        h.append(f'<p class="sub">{no_cost} of {po} purchase lines have no unit cost, so they are '
+                 'not in the purchase total.</p>')
 
     h += ['<h2>By sheet</h2>', '<table><thead><tr><th>Sheet</th><th>Yard</th><th>Orders</th>'
           '<th>Transfers</th><th>Check</th><th>Order $</th><th>Status</th></tr></thead><tbody>']

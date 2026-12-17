@@ -507,11 +507,23 @@ class PlannerRow:
     lot: float = None          # order lot (cycle stock, rounded)
     Lm: float = None           # lead time used (days)
     dups: list = field(default_factory=list)   # other page rows with the same (yard, CODE)
+    uc: float = None           # the page's unit cost (24-month average cost per page unit), > 0 or None
 
     def as_dict(self):
         return {k: getattr(self, k) for k in ('yard', 'code', 'min', 'max', 'stock', 'abc', 'role',
                                               'syn', 'hub', 'hub_group', 'g', 'lg', 'category',
                                               'dwF', 'ss', 'lot', 'Lm')}
+
+
+def page_unit_cost(v):
+    """The page's own rule for cost (uc, falsy = unknown), made strict: only a
+    real number above zero is a cost. None, 0, NaN, a negative, a string or a
+    bool is no cost (never guessed)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if not math.isfinite(v) or v <= 0:
+        return None
+    return float(v)
 
 
 def _num_out(x):
@@ -714,7 +726,7 @@ def compute(page, settings=None):
             stock=bool(o['stock']), abc=r.get('abc'), role=r.get('role'), syn=bool(r.get('syn')),
             hub=r.get('hub'), hub_group=leaf_hub.get(r.get('hub'), '') if r.get('hub') else '',
             g=r.get('g'), lg=r.get('lg'), dwF=_num_out(o['dwF']), ss=_num_out(o['ss']),
-            lot=_num_out(o['lot']), Lm=_num_out(o['Lm']))
+            lot=_num_out(o['lot']), Lm=_num_out(o['Lm']), uc=page_unit_cost(r.get('uc')))
         pr.category = category({'g': pr.g, 'lg': pr.lg, 'hub': pr.hub})
         key = (pr.yard, code_key(pr.code))
         if key in out:
@@ -774,13 +786,24 @@ def items_from_planner(planner_rows, items, codes=None):
 
     An explicit non-blank value already in items wins (abc_by_yard: per yard).
     When the code's rows at different yards disagree on category or hub_group,
-    the field stays blank and is counted (rule 11: never pick). unit_cost and
-    vendor_rule are never filled. codes: optional {CODE: spelling in the stock
+    the field stays blank and is counted (rule 11: never pick). vendor_rule is
+    never filled. codes: optional {CODE: spelling in the stock
     data} so new entries use the stock data's code. Returns (items, counts);
-    counts only, no codes."""
+    counts only, no codes.
+
+    Unit cost goes in 'unit_cost_by_yard' {yard: cost}, from the page's uc (its
+    24-month average cost per page unit; the page's min/max, and so every
+    suggested quantity from it, is in that unit). Costs differ by yard, so one
+    cost per item would be wrong. Never filled: an item with an explicit
+    non-blank 'unit_cost', or a yard with an explicit by-yard cost (those win);
+    a (yard, item) whose page rows have no cost above zero ('cost_missing') or
+    disagree ('cost_conflict'); a synthetic hub row, whose uc the page borrows
+    from the first spoke, unless every spoke with a cost agrees
+    ('cost_hub_borrowed'). 'cost_filled' counts (yard, item) pairs."""
     out = {c: dict(d or {}) for c, d in (items or {}).items()}
     counts = {'category_filled': 0, 'category_conflict': 0, 'hub_group_filled': 0,
-              'hub_group_conflict': 0, 'abc_filled': 0}
+              'hub_group_conflict': 0, 'abc_filled': 0, 'cost_filled': 0, 'cost_missing': 0,
+              'cost_conflict': 0, 'cost_hub_borrowed': 0}
     by_code = {}
     for (_yard, k), pr in sorted(planner_rows.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         by_code.setdefault(k, []).extend([pr] + list(pr.dups))
@@ -801,6 +824,7 @@ def items_from_planner(planner_rows, items, codes=None):
             if v:
                 d[fld] = v
                 counts[f'{fld}_filled'] += 1
+        _fill_unit_costs(d, prs, counts)
         abc = dict(d.get('abc_by_yard') or {})
         added = False
         for pr in prs:
@@ -812,6 +836,33 @@ def items_from_planner(planner_rows, items, codes=None):
         if added:
             counts['abc_filled'] += 1
     return out, counts
+
+
+def _fill_unit_costs(d, prs, counts):
+    """One item's unit_cost_by_yard from its page rows prs (all yards, dups
+    included). See items_from_planner."""
+    by_yard = {}
+    for pr in prs:
+        by_yard.setdefault(pr.yard, []).append(pr)
+    explicit_item = d.get('unit_cost') not in (None, '')
+    by = dict(d.get('unit_cost_by_yard') or {})
+    real = {round(pr.uc, 6) for pr in prs if not pr.syn and pr.uc is not None}
+    for yard in sorted(by_yard, key=str):
+        rows = by_yard[yard]
+        if explicit_item or by.get(yard) not in (None, ''):
+            continue
+        costs = {round(pr.uc, 6) for pr in rows if pr.uc is not None}
+        if not costs:
+            counts['cost_missing'] += 1
+        elif len(costs) > 1:
+            counts['cost_conflict'] += 1
+        elif all(pr.syn for pr in rows) and real != costs:
+            counts['cost_hub_borrowed'] += 1
+        else:
+            by[yard] = next(pr.uc for pr in rows if pr.uc is not None)
+            counts['cost_filled'] += 1
+    if by:
+        d['unit_cost_by_yard'] = by
 
 
 def planner_dataset(planner_rows, codes=None):

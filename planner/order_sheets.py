@@ -524,12 +524,35 @@ def _count(counts, key):
     counts[key] = counts.get(key, 0) + 1
 
 
+def _cost(v):
+    """A usable unit cost: a finite number above zero. Blank, zero, negative,
+    NaN and text are no cost (never read as free)."""
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        n = R.number(v)
+    except (TypeError, ValueError):
+        return None
+    if n is None or n != n or n in (float('inf'), float('-inf')) or n <= 0:
+        return None
+    return n
+
+
+def unit_cost(d, yard):
+    """The cost for an item at a yard: its by-yard cost, else its one cost for
+    every yard, else None (the line is counted as having no cost)."""
+    c = _cost((d.get('unit_cost_by_yard') or {}).get(yard))
+    return c if c is not None else _cost(d.get('unit_cost'))
+
+
 def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True,
                        add_spoke_shortfalls=True):
     """inputs: planner.sheet.SheetInputs (inputs_from_fixture / inputs_from_staging).
     items: {item code: {'description', 'vendor' (BisTrack supplier), 'category'
     (gen.py cat() key), 'hub_group' (ACT / grid / insulation / stucco, for hub
-    items), 'unit_cost', 'abc', 'vendor_rule'}}. run_date: ISO date."""
+    items), 'unit_cost' (one cost for every yard), 'unit_cost_by_yard' {yard: cost}
+    (wins over unit_cost), 'abc', 'vendor_rule'}}. A cost of zero or below is no
+    cost. run_date: ISO date."""
     rules = rules if rules is not None else S.load_rules()
     out = OrderSheets(run_date, inputs.source)
     if inputs.refusal:
@@ -697,13 +720,12 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
     on_order = None
     if 'on_order' in f or 'transfers_in' in f:
         on_order = (f.get('on_order') or 0) + (f.get('transfers_in') or 0)
-    cost = d.get('unit_cost')
     return OrderLine(
         yard=yard, item=item, route=rt, description=d.get('description') or '',
         vendor=vendor_name(d.get('vendor')), raw_vendor=d.get('vendor') or '',
         category=d.get('category') or '', line_category=line_cat,
         seller=SELLER.get(((d.get('abc_by_yard') or {}).get(yard) or d.get('abc') or '').upper(), ''),
-        unit_cost=R.number(cost) if cost not in (None, '') else None,
+        unit_cost=unit_cost(d, yard),
         vendor_rule=d.get('vendor_rule') or '', suggestion=s,
         suggested=s['qty'], check_reasons=reasons,
         on_hand=stock.get('on_hand') if stock else None, on_order=on_order,
@@ -1024,6 +1046,8 @@ def sheet_counts(bs, run_date):
         'po_lines': len(po), 'transfer_lines': sum(1 for ln in ls if not ln.in_check and ln.kind == 'transfer'),
         'check_lines': sum(1 for ln in ls if ln.in_check),
         'po_dollars': round(_sum(po)[0], 2),
+        'po_lines_costed': sum(1 for ln in po if ln.line_amount is not None),
+        'po_lines_no_cost': sum(1 for ln in po if ln.line_amount is None),
         'blocked_sections': [s['section'] for s in bs.sections if s['blocked']]}
 
 
