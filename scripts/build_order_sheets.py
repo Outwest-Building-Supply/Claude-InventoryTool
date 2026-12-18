@@ -2,7 +2,9 @@
 """Build the weekly buyer order sheets from a local JSON input into a folder.
 
 usage: python3 scripts/build_order_sheets.py INPUT.json --out DIR [--run-date YYYY-MM-DD]
-       [--no-bistrack-review] [--planner-html PATH [--planner-packs PACKS.json]]
+       [--no-bistrack-review] [--planner-html PATH] [--planner-packs PACKS.json]
+       [--engine-config CONFIG.json] [--prior-data DATA.json] [--save-engine-config]
+       [--no-rebuild] [--no-history-merges]
 
 INPUT.json is one of two shapes (both already on disk; this script makes no
 network, Supabase or BisTrack call):
@@ -46,11 +48,36 @@ missing, zero or conflicting cost stays blank and is counted) are filled from it
 fills stay as they are; yards that disagree leave the field blank). One counts-only line is
 printed; no item code, number per item, name or dollar amount.
 
---planner-packs PACKS.json (optional, with --planner-html): the page's shared Firestore
+--planner-packs PACKS.json (optional, with --planner-html or the rebuilt min/max): the page's shared Firestore
 document config/packs ({"rows": {"<yard>|<CODE>": {"q": n}}}), exported to a file outside this
 repository. A pack set there replaces the pack count for everyone (Max 2026-12-17), so it feeds
 the planner min/max (planner/planner_minmax.py) and the PO pack where no pack_sizes row applies.
 Empty by default. Lead-time and safety-stock overrides are per-browser settings and stay ignored.
+
+Planner min/max with no planner.html (2026-12-18, standalone; staging input only): when
+--planner-html is not given and the latest good night's SV 782 / 785 / 786 are usable
+(load_log passed, same row count), the planner data is rebuilt from them
+(planner/rebuild_minmax_data.py: active, decided rules/history_merges.csv rows applied,
+HM0002 / HM0003 left out; top group 'g' from --prior-data, else the SV 907 Group L1; leaf
+group 'lg' from the SV 785 / 907 Product Group), despiked, and run through the same engine
+(planner/planner_minmax.py) with a standalone engine config: rules tables and engine
+defaults (engine_config_from_rules: hub yard from hub_items, bunk counts from pack_sizes
+order_by bunk rows), overlaid by --engine-config CONFIG.json when given (a file kept outside
+the repository, e.g. written once from planner.html with --save-engine-config). The hub
+departments (which product groups are hub rows, so synthetic hub rows) come only from that
+file: no rules table maps product groups to hub departments yet. Items then get category,
+hub_group, abc_by_yard and unit_cost_by_yard from the rebuilt rows exactly as from
+planner.html. The rebuilt data is written to planner_data_<run_date>.json in DIR (pass it as
+--prior-data next time). --no-rebuild keeps the old behaviour (no planner min/max).
+With --planner-html the page stays the min/max source (override); when 782 / 785 / 786 are
+usable, a counts-only line compares the rebuilt min/max (with the page as template) with it.
+--save-engine-config writes planner_engine_config.json into DIR (from planner.html when
+given, else the config used).
+
+History merges (2026-12-18): the active, decided rules/history_merges.csv rows are applied to
+the 12-month sales before the sheets are built (planner/history.py; old-code sales at a yard
+add to the new code's), so the transfer check, days left and suggested quantities read the
+merged number. --no-history-merges turns that off. One counts-only line.
 
 Writes one .xlsx per sheet (buyers, hub, colorists, unrouted review) into DIR and prints
 one line per file (counts only). Also writes order_summary_<run_date>.html into DIR: one
@@ -69,6 +96,7 @@ if ROOT not in sys.path:
 from planner import order_sheets as O  # noqa: E402
 from planner import order_summary as OS  # noqa: E402
 from planner import planner_minmax as PM  # noqa: E402
+from planner import rebuild_minmax_data as RB  # noqa: E402
 from planner import rules as R  # noqa: E402
 from planner import sheet as S  # noqa: E402
 
@@ -104,6 +132,35 @@ def category_counts(items, planner_g=None):
     return out
 
 
+def rebuild_planner_data(data, rules, run_date, prior_path=None):
+    """(rebuilt planner data or None, report) from the staging input's SV 782 /
+    785 / 786 for the latest good night (planner/rebuild_minmax_data.py).
+    Active, decided history merges are applied; HM0002 / HM0003 left out."""
+    sb = data.get('supabase') or {}
+    lgn = sb.get('latest_good_night') or []
+    if len(lgn) != 1 or lgn[0].get('status') != 'passed':
+        return None, None
+    staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
+    prior = None
+    if prior_path:
+        with open(prior_path, encoding='utf-8') as f:
+            prior = json.load(f)
+    return RB.rebuild_from_staging(staging, lgn[0]['id'], sb.get('load_log'),
+                                   history_merges=rules.get('history_merges', []),
+                                   merge_exclude=S.UNDECIDED_MERGES, prior_data=prior,
+                                   today=run_date)
+
+
+def compare_minmax(a, b):
+    """Counts only: rows of a (rebuilt) vs b (planner.html) by (yard, CODE)."""
+    both = set(a) & set(b)
+    same = sum(1 for k in both if (a[k].min, a[k].max) == (b[k].min, b[k].max))
+    return {'rebuilt_rows': len(a), 'page_rows': len(b), 'overlap': len(both),
+            'minmax_same': same, 'minmax_differ': len(both) - same,
+            'rebuilt_synthetic': sum(1 for p in a.values() if p.syn),
+            'page_synthetic': sum(1 for p in b.values() if p.syn)}
+
+
 def load_inputs(data):
     if 'supabase' in data:
         sb = data['supabase'] or {}
@@ -127,7 +184,19 @@ def main(argv=None):
                          'categories for items with no override')
     ap.add_argument('--planner-packs', default=None,
                     help="the planner's shared config/packs document as JSON (outside the "
-                         'repository); needs --planner-html')
+                         'repository)')
+    ap.add_argument('--engine-config', default=None,
+                    help='standalone engine config JSON (outside the repository): hub '
+                         'departments, packs, lifts; overlays the rules-table config')
+    ap.add_argument('--prior-data', default=None,
+                    help='an earlier planner data JSON (planner_data_<date>.json, outside the '
+                         'repository): top groups and lead-time fallback for the rebuild')
+    ap.add_argument('--save-engine-config', action='store_true',
+                    help='write planner_engine_config.json into --out')
+    ap.add_argument('--no-rebuild', action='store_true',
+                    help='do not rebuild the planner min/max from SV 782/785/786')
+    ap.add_argument('--no-history-merges', action='store_true',
+                    help='do not apply rules/history_merges.csv to 12-month sales')
     args = ap.parse_args(argv)
 
     if inside_repo(args.out):
@@ -138,15 +207,18 @@ def main(argv=None):
         print('refusing to read planner.html from inside the repository (Outwest data does not go '
               'into git); keep it outside and pass that path', file=sys.stderr)
         return 2
-    if args.planner_packs and not args.planner_html:
-        print('--planner-packs needs --planner-html', file=sys.stderr)
-        return 2
-    if args.planner_packs and inside_repo(args.planner_packs):
-        print('refusing to read the planner packs file from inside the repository; keep it '
-              'outside and pass that path', file=sys.stderr)
-        return 2
+    for flag, path in (('planner packs file', args.planner_packs),
+                       ('engine config', args.engine_config), ('prior data', args.prior_data)):
+        if path and inside_repo(path):
+            print(f'refusing to read the {flag} from inside the repository (Outwest data does '
+                  f'not go into git); keep it outside and pass that path', file=sys.stderr)
+            return 2
     with open(args.input) as f:
         data = json.load(f)
+    if args.planner_packs and not args.planner_html and ('supabase' not in data or args.no_rebuild):
+        print('--planner-packs needs --planner-html (or a staging input whose min/max is rebuilt)',
+              file=sys.stderr)
+        return 2
     run_date = args.run_date or data.get('run_date')
     if not run_date:
         print('no run date: pass --run-date or put run_date in the input', file=sys.stderr)
@@ -167,20 +239,66 @@ def main(argv=None):
         staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
         items, counts = S.items_from_sv894(sb.get('latest_good_night') or [], staging, items)
         print('SV 894 item details: ' + ', '.join(f'{k}={v}' for k, v in counts.items()))
+    rules = S.load_rules()
     prows_g = None
-    if args.planner_html:
-        pack_report = {}
-        try:
-            page = PM.load_planner_page(args.planner_html)
+    pack_report = {}
+    packs = None
+    try:
+        if args.planner_packs:
+            with open(args.planner_packs) as f:
+                packs = PM.parse_packs(json.load(f), pack_report)
+        page = PM.load_planner_page(args.planner_html) if args.planner_html else None
+        rebuilt, rb_report = (None, None)
+        if 'supabase' in data and not args.no_rebuild:
+            rebuilt, rb_report = rebuild_planner_data(data, rules, run_date, args.prior_data)
+        prows, label, cfg = None, None, None
+        if page is not None:
+            cfg = PM.engine_config_from_page(page)
+            if rebuilt is not None:
+                cmp_page = PM.page_with_data(json.loads(json.dumps(rebuilt)), template=page)
+                PM.despike(cmp_page.data)
+                rb_rows = PM.compute(cmp_page, packs=packs)
             report = PM.despike(page.data)
-            packs = None
-            if args.planner_packs:
-                with open(args.planner_packs) as f:
-                    packs = PM.parse_packs(json.load(f), pack_report)
             prows = PM.compute(page, packs=packs, report=pack_report)
-        except PM.PlannerPageError as e:
-            print(f'planner.html not used: {e}. Nothing written.', file=sys.stderr)
-            return 2
+            label = 'planner.html'
+            if rebuilt is not None:
+                print('rebuilt vs planner.html: ' + ', '.join(
+                    f'{k}={v}' for k, v in compare_minmax(rb_rows, prows).items()))
+        elif rebuilt is not None:
+            cfg_report = {}
+            cfg = PM.engine_config_from_rules(rules, cfg_report)
+            if args.engine_config:
+                cfg = PM.merge_engine_config(cfg, PM.load_engine_config(args.engine_config))
+            spage = PM.page_with_data(rebuilt, config=cfg)
+            report = PM.despike(spage.data)
+            prows = PM.compute(spage, packs=packs, report=pack_report)
+            label = 'rebuilt min/max (no planner.html)'
+            os.makedirs(args.out, exist_ok=True)
+            with open(os.path.join(args.out, f'planner_data_{run_date}.json'), 'w') as f:
+                json.dump(rebuilt, f)
+            print('engine config: ' + ', '.join(
+                [f'source={"rules+file" if args.engine_config else "rules"}',
+                 f"hub_departments={len(cfg.get('hub_leaf') or {})}",
+                 f"bunk={len(cfg.get('bunk') or {})}", f"box={len(cfg.get('box') or {})}",
+                 f"lift={len(cfg.get('lift') or {})}"] +
+                [f'{k}={v}' for k, v in cfg_report.items()]))
+            if not cfg.get('hub_leaf'):
+                print('engine config: no hub departments (no rules table maps product groups to '
+                      'them; pass --engine-config); no synthetic hub rows built')
+        elif rb_report is not None and not args.no_rebuild:
+            print('rebuild: SV 782/785/786 not usable for this night ('
+                  + ', '.join(f"{sv}={'ready' if v['ready'] else 'not ready'}"
+                              for sv, v in sorted(rb_report['views'].items()))
+                  + '); no planner min/max')
+        if args.save_engine_config and cfg is not None:
+            os.makedirs(args.out, exist_ok=True)
+            with open(os.path.join(args.out, 'planner_engine_config.json'), 'w') as f:
+                json.dump(cfg, f, sort_keys=True)
+            print('engine config written: planner_engine_config.json')
+    except PM.PlannerPageError as e:
+        print(f'planner min/max not used: {e}. Nothing written.', file=sys.stderr)
+        return 2
+    if prows is not None:
         codes = {}
         for name in ('stock', 'setup', 'sales_12m'):
             for r in inputs.datasets.get(name, []):
@@ -193,12 +311,14 @@ def main(argv=None):
                     prows_g.setdefault(k, set()).add(p.g)
         items, icounts = PM.items_from_planner(prows, items, codes)
         pc = PM.counts(prows, report)
-        print(f"planner.html: planner_rows={pc['planner_rows']} stocked={pc['stocked']} "
+        print(f"{label}: planner_rows={pc['planner_rows']} stocked={pc['stocked']} "
               f"synthetic_hub_rows={pc['synthetic_hub_rows']} despiked_rows={pc['despiked_rows']} "
+              f"categories={len({p.category for pr in prows.values() for p in [pr] + pr.dups})} "
               f"items_given_category={icounts['category_filled']} "
               f"category_conflicts={icounts['category_conflict']} "
               f"hub_group_filled={icounts['hub_group_filled']} "
               f"hub_group_conflicts={icounts['hub_group_conflict']} "
+              f"abc_filled={icounts['abc_filled']} "
               f"unit_cost_filled={icounts['cost_filled']} unit_cost_missing={icounts['cost_missing']} "
               f"unit_cost_conflicts={icounts['cost_conflict']} "
               f"unit_cost_hub_borrowed={icounts['cost_hub_borrowed']}")
@@ -221,8 +341,11 @@ def main(argv=None):
             print('SV 907 category fallback: ' + ', '.join(f'{k}={v}' for k, v in cfb.items()))
             print('categories: ' + ', '.join(f'{k}={v}' for k, v in
                                              category_counts(items, prows_g).items()))
-    result = O.build_order_sheets(inputs, items, run_date,
-                                  review_bistrack_below_min=not args.no_bistrack_review)
+    result = O.build_order_sheets(inputs, items, run_date, rules=rules,
+                                  review_bistrack_below_min=not args.no_bistrack_review,
+                                  apply_history=not args.no_history_merges)
+    if result.history:
+        print('history merges: ' + ', '.join(f'{k}={v}' for k, v in result.history.items()))
     names = O.write_sheets(result, args.out)
     html_name = f'order_summary_{result.run_date}.html'
     with open(os.path.join(args.out, html_name), 'w', encoding='utf-8') as f:

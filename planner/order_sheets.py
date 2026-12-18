@@ -216,6 +216,7 @@ class OrderSheets:
     refusal: str = ''
     sheets: list = field(default_factory=list)
     counts: dict = field(default_factory=dict)     # why candidates are not on a sheet
+    history: dict = field(default_factory=dict)    # history merge counts (counts only)
 
 
 # ---------------------------------------------------------------------------
@@ -549,8 +550,14 @@ def unit_cost(d, yard):
     return c if c is not None else _cost(d.get('unit_cost'))
 
 
-def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True):
+def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True,
+                       apply_history=True):
     """inputs: planner.sheet.SheetInputs (inputs_from_fixture / inputs_from_staging).
+    apply_history (default True): the active, decided rules/history_merges.csv
+    rows are applied to the 12-month sales first (planner/sheet.py
+    apply_history_merges; planner/history.py semantics), so the transfer check,
+    days left and the suggested quantity read the old code's sales as the new
+    code's. HM0002 / HM0003 stay undecided and are never applied.
     items: {item code: {'description', 'vendor' (BisTrack supplier), 'category'
     (gen.py cat() key), 'hub_group' (ACT / grid / insulation / stucco, for hub
     items), 'unit_cost' (one cost for every yard), 'unit_cost_by_yard' {yard: cost}
@@ -562,6 +569,8 @@ def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_belo
         out.refusal = inputs.refusal
         return out
     yards = {y['yard']: y['short_name'] for y in rules.get('yards', []) if R.is_active(y)}
+    if apply_history:
+        inputs, out.history = S.apply_history_merges(inputs, rules)
     data = _Data(inputs, rules)
     overrides = _active_overrides(rules)
     router = _Router(rules, yards, run_date, data, overrides)
@@ -1037,5 +1046,6 @@ def summary(result):
     """A plain dict (counts only, no names of customers) for the CLI and tests."""
     out = {'run_date': result.run_date, 'source': result.source, 'refusal': result.refusal,
            'not_on_sheets': dict(sorted(result.counts.items())),
+           'history_merges': dict(sorted(result.history.items())),
            'sheets': [sheet_counts(bs, result.run_date) for bs in result.sheets]}
     return json.loads(json.dumps(out, default=str))

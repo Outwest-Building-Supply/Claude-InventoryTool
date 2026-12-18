@@ -21,9 +21,12 @@ What the builder does NOT do (open items, STATUS.md "Sheet builder"):
   empty, the customer PO list not given) means the checks that
   need it are not run, and every line they would cover is FLAGged "not
   checked" with the reason. Rows that are pending stay flagged.
-- It does not apply sales-history merges (history_merges.csv). Where 12-month
-  sales are used, lines whose items have a merge are flagged; HM0002 and
-  HM0003 are undecided (docs/pending-answers.md) and flagged as such.
+- It does not apply sales-history merges (history_merges.csv) itself. The
+  caller can (apply_history_merges() below; planner/order_sheets.py does, so
+  the order sheets read merged 12-month sales). Where 12-month sales are used,
+  lines whose items have a merge are flagged: applied (with the old code's
+  number) or not applied; HM0002 and HM0003 are undecided
+  (docs/pending-answers.md), never applied, and flagged as such.
 - It never calls BisTrack or Supabase. inputs_from_staging() is a pure
   function over rows someone else already fetched.
 
@@ -35,6 +38,7 @@ import json
 from dataclasses import asdict, dataclass, field
 
 from . import checks as C
+from . import history as H
 from . import rules as R
 
 VENDOR_ORDER = 'vendor_order'
@@ -45,7 +49,7 @@ ALL_SHEETS = SHEET_TYPES
 
 GJ_HUB = 'Grand Junction'
 # Undecided history merges (docs/pending-answers.md, "Open, recorded here only").
-UNDECIDED_MERGES = ('HM0002', 'HM0003')
+UNDECIDED_MERGES = H.UNDECIDED_MERGES
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +158,25 @@ def add_dataset(inputs, name, rows):
     missing = {k: v for k, v in inputs.missing.items() if k != name}
     return SheetInputs(datasets, missing, inputs.source, inputs.refusal, list(inputs.notes),
                        dict(inputs.counts))
+
+
+def apply_history_merges(inputs, rules):
+    """SheetInputs with the active, decided history merges (planner/history.py;
+    UNDECIDED_MERGES left out) applied to 'sales_12m': each old code's
+    12-month sales at a yard are added to its new code's row there. Pure:
+    returns (new inputs, counts). No sales_12m: unchanged. Counts only."""
+    counts = {'merge_rules': 0, 'conflicts': 0}
+    mm = H.build(rules.get('history_merges', []), exclude=UNDECIDED_MERGES)
+    counts['merge_rules'] = len(mm.global_map) + len(mm.yard_map)
+    counts['conflicts'] = len(mm.conflicts)
+    if not inputs.has('sales_12m'):
+        return inputs, counts
+    rows, c = H.apply_to_sales_12m(inputs.datasets['sales_12m'], mm)
+    counts.update(c)
+    datasets = dict(inputs.datasets)
+    datasets['sales_12m'] = rows
+    return SheetInputs(datasets, dict(inputs.missing), inputs.source, inputs.refusal,
+                       list(inputs.notes), dict(inputs.counts)), counts
 
 
 def inputs_from_staging(latest_good_night, staging, yards, column_maps=None, load_log=None):
@@ -1158,23 +1181,42 @@ def _run_transfer_sense(sheet, inputs, rules, out, covered, state):
                     out.flag_line(i, f"transfer_sense: {yard} min/max checked on BisTrack "
                                      f"{bt.get('min')}/{bt.get('max')} (SV 893); active rule "
                                      f"{o['rule_id']} is {rule[0]}/{rule[1]}", o['rule_id'])
-        _history_merge_flags(sheet, rules, out, i)
+        _history_merge_flags(sheet, rules, out, i, inputs)
     return True
 
 
-def _history_merge_flags(sheet, rules, out, i):
+def _history_merge_flags(sheet, rules, out, i, inputs=None):
     """12-month sales were used for this line: flag history merges that touch it.
-    The builder applies no merge (HM0002 / HM0003 undecided)."""
+    A merge already applied to the receiving yard's 12-month sales
+    (apply_history_merges) says so with the old code's number; HM0002 / HM0003
+    are undecided and never applied."""
     ln = sheet.lines[i]
+    srow = None
+    if inputs is not None and inputs.has('sales_12m'):
+        srow = next((r for r in inputs.datasets['sales_12m']
+                     if r.get('yard') == ln.yard and r.get('item') == ln.item), None)
+    applied = (srow or {}).get('history_applied')
     for m in rules['history_merges']:
         if not R.is_active(m) or not R.yard_in_scope(m.get('yard'), ln.yard):
             continue
-        if ln.item not in (m['item'], m['history_from_item']):
+        if H.code_key(ln.item) not in (H.code_key(m['item']), H.code_key(m['history_from_item'])):
             continue
-        if m['rule_id'] in UNDECIDED_MERGES:
+        if applied is not None and m['rule_id'] in applied:
+            msg = (f"history: {m['rule_id']} ({m['history_from_item']} into {m['item']}) applied: "
+                   f"{ln.yard} 12-month sales {srow.get('sold_12m')} include the old code "
+                   f"(own {srow.get('sold_12m_own')})")
+        elif applied is not None and H.code_key(ln.item) == H.code_key(m['history_from_item']) \
+                and m['rule_id'] not in UNDECIDED_MERGES:
+            msg = (f"history: {m['rule_id']} ({m['history_from_item']} into {m['item']}): "
+                   f"{ln.item} sales also count toward {m['item']}")
+        elif m['rule_id'] in UNDECIDED_MERGES:
             msg = (f"history: {m['rule_id']} ({m['history_from_item']} into {m['item']}) is "
                    f'undecided (docs/pending-answers.md); not applied, 12-month sales used as '
                    f'BisTrack reports them')
+        elif applied is not None:
+            msg = (f"history: {m['rule_id']} ({m['history_from_item']} into {m['item']}) not "
+                   f'applied at {ln.yard} (no usable 12-month sales row for the old or new code, '
+                   f'or the rule conflicts); 12-month sales may leave out the old code')
         else:
             msg = (f"history: {m['rule_id']} ({m['history_from_item']} into {m['item']}) is not "
                    f'applied by the sheet builder; 12-month sales may leave out the old code')
