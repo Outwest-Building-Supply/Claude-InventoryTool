@@ -123,10 +123,14 @@ class MaxReply1215Test(unittest.TestCase):
                            skip_duration='one_time', expires_on='2027-03-01', pending_on='')
         self.assertEqual(skips['SK0054']['item'], 'LCI329')
         self.assertEqual(skips['SK0054']['yard'], 'Glenwood Springs')
-        # Every Q18-era hold now has a date; no hold waits on an expiry.
+        # Every Q18-era hold now has a date; no hold waits on an expiry. Holds re-tagged
+        # from a skip on 2026-12-17 (Max, rule 4; SK0238) came with no date: flagged instead.
         for r in skips.values():
             if r['skip_type'] == 'hold' and r['status'] == 'active':
-                self.assertTrue(r['expires_on'], r['rule_id'])
+                if r['decision_ref'].startswith('Max 2026-12-17'):
+                    self.assertTrue(r['pending_on'], r['rule_id'])
+                else:
+                    self.assertTrue(r['expires_on'], r['rule_id'])
         # DVTSPF: GJ min 180 is the active GJ hub default.
         mm = [r for r in table('minmax_overrides') if r['yard'] == 'Grand Junction' and r['item'] == 'DVTSPF'
               and r['status'] == 'active']

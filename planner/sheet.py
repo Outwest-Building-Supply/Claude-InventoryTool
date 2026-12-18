@@ -560,6 +560,81 @@ def items_from_sv907(latest_good_night, staging, items, load_log=None, notes=Non
     return out, counts
 
 
+# Routing keys (original/gen.py cat()); planner/order_sheets.py CATEGORIES.
+ROUTING_CATEGORIES = ('board', 'steel', 'trim', 'jt', 'fast', 'mask', 'seal', 'arch', 'tools', 'other',
+                      'stucco', 'hub')
+# SV 907 Product Group fallback routing (2026-12-17). planner.html (and an
+# explicit items category / hub_group) stays the primary routing. An item
+# with no category but a 907 Product Group gets the category of that group
+# only when every known item in the group routes the same way (a PURE group).
+SV907_CATEGORY_SOURCE = 'sv907_product_group'
+SV907_CATEGORY_NOTE = ('category from the SV 907 Product Group (every routed item in that group '
+                       'has this category); check the buyer')
+
+
+def _routing_key(d):
+    """(category, hub_group) when the item has a known routing key, else None.
+    category 'hub' needs a hub_group; other categories ignore hub_group."""
+    cat = str(d.get('category') or '').strip()
+    if cat not in ROUTING_CATEGORIES:
+        return None
+    if cat == 'hub':
+        hg = str(d.get('hub_group') or '').strip()
+        return (cat, hg) if hg else None
+    return (cat, '')
+
+
+def fill_categories_from_sv907(items):
+    """Fallback routing from SV 907's Product Group (pure; counts only).
+
+    Builds Product Group -> routing key (category, hub_group) from the items
+    that already have both a known routing key (planner.html, explicit input)
+    and a non-blank product_group (items_from_sv907). Groups compare on
+    strip().upper(). Then, for each item with a blank category and a
+    product_group:
+    - PURE group (all known items in it share one routing key): category is
+      filled (and hub_group when the category is 'hub' and hub_group is
+      blank), with category_source = SV907_CATEGORY_SOURCE;
+    - SPLIT group (2+ routing keys) or unknown group: left blank, so the item
+      stays on the Unrouted review file (never guessed, rule 11).
+    Items filled here are never used to build the lookup. Returns
+    (new items map, counts); no codes, groups or names."""
+    out = {code: dict(d or {}) for code, d in (items or {}).items()}
+    by_group = {}
+    for d in out.values():
+        grp = str(d.get('product_group') or '').strip().upper()
+        key = _routing_key(d)
+        if grp and key:
+            by_group.setdefault(grp, set()).add(key)
+    counts = {'known_items_with_group': sum(1 for d in out.values()
+                                            if str(d.get('product_group') or '').strip()
+                                            and _routing_key(d)),
+              'groups_pure': sum(1 for ks in by_group.values() if len(ks) == 1),
+              'groups_split': sum(1 for ks in by_group.values() if len(ks) > 1),
+              'uncategorized_with_group': 0, 'routed_pure_group': 0,
+              'left_split_group': 0, 'left_unknown_group': 0}
+    for code in sorted(out, key=str):
+        d = out[code]
+        grp = str(d.get('product_group') or '').strip().upper()
+        if not grp or str(d.get('category') or '').strip():
+            continue
+        counts['uncategorized_with_group'] += 1
+        keys = by_group.get(grp)
+        if not keys:
+            counts['left_unknown_group'] += 1
+            continue
+        if len(keys) > 1:
+            counts['left_split_group'] += 1
+            continue
+        cat, hg = next(iter(keys))
+        d['category'] = cat
+        if cat == 'hub' and not str(d.get('hub_group') or '').strip():
+            d['hub_group'] = hg
+        d['category_source'] = SV907_CATEGORY_SOURCE
+        counts['routed_pure_group'] += 1
+    return out, counts
+
+
 def is_yes(value):
     """True for a Y / Yes / True / 1 flag value (SV 907 / 908 flags)."""
     return bool(_yes_no(value))

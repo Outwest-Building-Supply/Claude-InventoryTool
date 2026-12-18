@@ -479,17 +479,28 @@ class TestSuggestWithPlanner(unittest.TestCase):
         self.assertEqual((s.qty, s.status), (0, 'zero'))
         self.assertTrue(any('order on demand' in x for x in s.reasons))
 
-    def test_transfer_with_bistrack_disagreement_needs_decision(self):
+    def test_transfer_with_bistrack_disagreement(self):
+        """Out of Grand Junction the planner min/max wins, flagged (Max 2026-12-17,
+        rule 5); out of another yard a disagreement is still the open decision."""
         d = data(stock=[(GJ, ITEM, 100), (EA, ITEM, 0)], setup=[(EA, ITEM, 5, 10), (GJ, ITEM, 20, 60)],
                  planner=[(EA, ITEM, 6, 12, True), (GJ, ITEM, 20, 60, True)],
                  sales=[(EA, ITEM, 40), (GJ, ITEM, 400)])
         s = SG.suggest({'item': ITEM, 'yard': EA, 'from_yard': GJ, 'kind': 'transfer', 'run_date': RUN},
                        d, RULES)
+        self.assertEqual((s.qty, s.status), (12, 'suggested'))
+        self.assertNotIn('transfer_minmax_override_vs_bistrack', s.decisions)
+        self.assertTrue(any('on a Grand Junction transfer the planner.html min/max wins' in x
+                            for x in s.flags))
+        d = data(stock=[(GW, ITEM, 100), (EA, ITEM, 0)], setup=[(EA, ITEM, 5, 10), (GW, ITEM, 20, 60)],
+                 planner=[(EA, ITEM, 6, 12, True), (GW, ITEM, 20, 60, True)],
+                 sales=[(EA, ITEM, 40), (GW, ITEM, 400)])
+        s = SG.suggest({'item': ITEM, 'yard': EA, 'from_yard': GW, 'kind': 'transfer', 'run_date': RUN},
+                       d, RULES)
         self.assertIsNone(s.qty)
         self.assertEqual(s.status, 'needs_decision')
         self.assertIn('transfer_minmax_override_vs_bistrack', s.decisions)
         d['setup'][0].update(min=6, max=12)
-        s2 = SG.suggest({'item': ITEM, 'yard': EA, 'from_yard': GJ, 'kind': 'transfer',
+        s2 = SG.suggest({'item': ITEM, 'yard': EA, 'from_yard': GW, 'kind': 'transfer',
                          'run_date': RUN}, d, RULES)
         self.assertEqual((s2.qty, s2.status), (12, 'suggested'))
 
@@ -577,16 +588,19 @@ class TestOrderSheets(unittest.TestCase):
         self.assertNotIn('planner_minmax', S.inputs_from_fixture(weekly()).missing)
 
 
-class TestPlannerHubRowVsSpokeShortfalls(unittest.TestCase):
-    """A planner hub row's min/max already counts the network's demand; RULES.md 7.9
-    adds the spokes' shortfalls to the hub order. Not picked (rule 11)."""
+class TestPlannerHubRow(unittest.TestCase):
+    """A planner hub row orders back to its own max after the open transfers out;
+    the spokes' shortfalls are never added on top (Max 2026-12-17, rule 3)."""
 
-    def build(self, role):
+    def build(self, role, gj_on_hand=None, transfers=()):
         hs = _load_module('hub_shortfalls_fixture', os.path.join(ROOT, 'tests', 'test_hub_shortfalls.py'))
         rules = hs.rules()
         rules['minmax_overrides'] = [r for r in rules['minmax_overrides']
                                      if (r['yard'], r['item']) != (GJ, 'TGRID1')]
-        ds = hs.datasets()
+        ds = hs.datasets(transfers)
+        if gj_on_hand is not None:
+            ds['stock'] = [dict(r, on_hand=gj_on_hand) if (r['yard'], r['item']) == (GJ, 'TGRID1')
+                           else r for r in ds['stock']]
         ds['planner_minmax'] = [{'yard': GJ, 'item': 'TGRID1', 'min': 100, 'max': 200, 'stock': True,
                                  'source': 'planner', 'figures': {'role': role}}]
         res = O.build_order_sheets(S.inputs_from_fixture({'source': 'fixture', 'datasets': ds}),
@@ -595,30 +609,17 @@ class TestPlannerHubRowVsSpokeShortfalls(unittest.TestCase):
                 if (ln.yard, ln.item, ln.route.from_yard) == (GJ, 'TGRID1', '')]
 
     def test_planner_hub_row_does_not_add_spokes(self):
-        lines = self.build('hub')
-        self.assertEqual(lines, [])   # GJ at 120 is above its min 100: no order of its own
-        lines = self.build(None)      # not a planner hub row: the spokes are added as before
-        self.assertEqual(lines[0].suggested, 145)
-        self.assertEqual(lines[0].suggestion['figures']['spoke_shortfalls'], {EA: 35, MO: 30})
+        for role in ('hub', None):
+            self.assertEqual(self.build(role), [], role)   # GJ at 120 is above its min 100
 
-    def test_conflict_is_named(self):
-        hs = _load_module('hub_shortfalls_fixture2', os.path.join(ROOT, 'tests', 'test_hub_shortfalls.py'))
-        d = hs.datasets()
-        d['stock'] = [dict(r, on_hand=50) if (r['yard'], r['item']) == (GJ, 'TGRID1') else r
-                      for r in d['stock']]
-        rules = hs.rules()
-        rules['minmax_overrides'] = [r for r in rules['minmax_overrides']
-                                     if (r['yard'], r['item']) != (GJ, 'TGRID1')]
-        d['planner_minmax'] = [{'yard': GJ, 'item': 'TGRID1', 'min': 100, 'max': 200, 'stock': True,
-                                'source': 'planner', 'figures': {'role': 'hub'}}]
-        res = O.build_order_sheets(S.inputs_from_fixture({'source': 'fixture', 'datasets': d}),
-                                   hs.ITEMS, hs.RUN, rules)
-        ln = next(ln for bs in res.sheets for ln in bs.lines()
-                  if (ln.yard, ln.item, ln.route.from_yard) == (GJ, 'TGRID1', ''))
-        self.assertEqual(ln.suggestion['qty'], 150)   # 200 - 50, spokes not added
+    def test_transfers_out_taken_off_no_question_for_max(self):
+        lines = self.build('hub', transfers=[('TGRID1', GJ, EA, 30)])
+        ln = lines[0]
+        self.assertEqual(ln.suggestion['qty'], 110)        # 200 - (120 - 30)
         self.assertNotIn('spoke_shortfalls', ln.suggestion['figures'])
-        self.assertTrue(any('already counts the network' in x and 'rule 11' in x
-                            for x in ln.suggestion['flags']))
+        self.assertFalse(any('rule 11' in x or 'question for Max' in x for x in ln.suggestion['flags']))
+        ln = self.build('hub', gj_on_hand=50)[0]
+        self.assertEqual(ln.suggestion['qty'], 150)        # 200 - 50, spokes not added
 
 
 class TestScripts(unittest.TestCase):

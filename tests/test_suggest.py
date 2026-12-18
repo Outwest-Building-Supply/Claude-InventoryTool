@@ -206,11 +206,14 @@ class TestSkipsAndHolds(unittest.TestCase):
         self.assertNotEqual(later.status, 'hold')
         self.assertIn('MM0654', later.rule_ids)
 
-    def test_skip_and_nonzero_override_conflict_needs_decision(self):
-        # GJ DVTF: SK0238 skip (no duration) and MM0647 17/34.
+    def test_gj_dvtf_is_a_hold_not_a_skip(self):
+        # GJ DVTF: SK0238 re-tagged to a hold (Max 2026-12-17, rule 4); MM0647 is kept.
         s = po('DVTF', GJ, data(stock=[(GJ, 'DVTF', 0, 0)]))
         self.assertIsNone(s.qty)
-        self.assertIn('skip_vs_override', s.decisions)
+        self.assertEqual(s.status, 'hold')
+        self.assertEqual(s.decisions, [])
+        self.assertTrue(has(s.open, 'min/max is not set to 0/0'))
+        self.assertTrue(has(s.flags, 'SK0238 waits on'))
 
 
 class TestStorageCap(unittest.TestCase):
@@ -310,9 +313,11 @@ class TestDeterministic(unittest.TestCase):
 
     def test_every_open_decision_is_named(self):
         for key in ('minmax_source_no_override', 'transfer_minmax_override_vs_bistrack',
-                    'rounding_over_max', 'pack_rules_disagree', 'skip_vs_override',
+                    'rounding_over_max', 'pack_rules_disagree',
                     'history_merge_undecided', 'missing_data'):
             self.assertIn(key, SG.OPEN_DECISIONS)
+        # Settled 2026-12-17 (Max, rule 4): a permanent skip wins over an override.
+        self.assertNotIn('skip_vs_override', SG.OPEN_DECISIONS)
 
 
 class TestSheetWiring(unittest.TestCase):

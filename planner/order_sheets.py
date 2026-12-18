@@ -42,16 +42,16 @@ Nothing here makes drafts.json, an email draft or sends anything.
      pass_through (single-market Dryvit): the yard orders it on its
      colorist tab (RULES.md 7.4; email_routing ER0100, ER0101).
      rides_hub_order (STI into Eagle, 58SB12 into GJ): on the hub buyer's
-     tab under "Check before ordering"; its need is counted in the hub's
-     PO line (RULES.md 7.9, below).
-   - Hub POs cover their yards (RULES.md 7.9): for a PO at a yard that other
-     yards get the item from (a transfer from it, or a need riding its
-     order), each spoke's own suggestion is passed to suggest() as
-     spoke_needs; the hub line's note names the yards and quantities. A
-     spoke or hub with no approved min/max adds nothing and is flagged.
-     Items whose hub min/max already covers all yards (RULES.md 7.5,
-     HUB_MINMAX_COVERS_ALL_YARDS) are not added: 7.5 vs 7.9 is left open
-     (rule 11). The network check (7.10) is flagged, not applied.
+     tab under "Check before ordering", with the spoke's own suggested
+     quantity for the hub buyer to add to the hub PO (RULES.md 7.9).
+   - Hub rows (Max 2026-12-17, rule 3): for a PO at a yard that other yards
+     get the item from (a transfer from it, or a need riding its order), the
+     spoke yards are passed to suggest() as hub_spokes. The hub orders back
+     to its own max after the open transfers out (SV 837 from the hub); the
+     spokes' shortfalls are not added on top. This covers the planner's hub
+     rows and the items whose hub min/max covers all yards
+     (HUB_MINMAX_COVERS_ALL_YARDS, RULES.md 7.5) alike. The network check
+     (7.10) is flagged, not applied.
      direct_ship_not_hub (Durango insulation): the hub sheet, Kaleo's JM half
      truck tab (gen.py:338-341, HB0062).
    - Stucco / plaster: the colorist sheet, tab "<Yard> - Colorists"
@@ -88,7 +88,8 @@ from dataclasses import dataclass, field
 from . import checks as C
 from . import rules as R
 from . import sheet as S
-from .suggest import spoke_need, suggest
+from . import suggest as SG
+from .suggest import suggest
 
 # Sheet keys that are not a person.
 HUB_SHEET = 'Hub'
@@ -96,18 +97,20 @@ COLORISTS = 'Colorists'
 UNROUTED = 'Unrouted'
 
 GJ = 'Grand Junction'
-CATEGORIES = ('board', 'steel', 'trim', 'jt', 'fast', 'mask', 'seal', 'arch', 'tools', 'other',
-              'stucco', 'hub')   # gen.py cat()
+CATEGORIES = S.ROUTING_CATEGORIES   # gen.py cat()
 SELLER = {'A': 'Top', 'B': 'Regular', 'C': 'Slow'}   # gen.py:67
 NOSUP = {'TO BE DETERMINED', 'UNKNOWN', 'MISC', ''}   # gen.py:51
 NO_SUPPLIER = 'No supplier set in BisTrack'
 STEEL_OVERAGE_MIN = 10   # gen.py:320
 # hub_items source_ref values whose hub min/max already covers all yards
-# (RULES.md 7.5, Prime Source containers): 7.9 would add the spokes on top.
-HUB_MINMAX_COVERS_ALL_YARDS = ('container_items',)
+# (RULES.md 7.5, Prime Source containers). Hub rows never add the spokes on
+# top (Max 2026-12-17, rule 3); on GJ transfers these keep BisTrack's GJ
+# min/max (planner/suggest.py GJ_BISTRACK_SOURCE_REFS, rule 5).
+HUB_MINMAX_COVERS_ALL_YARDS = SG.GJ_BISTRACK_SOURCE_REFS
 # Count keys for candidates with no min/max (not on a sheet).
 NOT_JUDGED_NO_PLANNER = 'not judged: no active minmax override (no planner min/max)'
 NOT_JUDGED_NOT_IN_PLANNER = 'not judged: no override and not in planner.html'
+HOLD_COUNT = 'hold: temporary hold (one-time or until a date)'
 
 PO_HEADER = ['Item', 'Description', 'Seller', 'On hand', 'On order', 'Min', 'Max', 'Days left',
              'Suggested', 'Order', 'Pack', 'Note', 'Flag / reason', 'Line $', 'Ordered']
@@ -477,9 +480,10 @@ class _Router:
             tab = self.hub_tab(hub, d, erows) if sheet == HUB_SHEET else f'{self.short(hub)} - {hub_buyer}'
             return Route(sheet, tab, 'po', '', ids, [f'for {self.short(yard)}'],
                          f'{self.short(yard)} need rides the {self.short(hub)} order '
-                         f'({", ".join(ids)}): {hub_buyer} adds it to the {self.short(hub)} PO, then '
-                         f'it transfers; the {self.short(hub)} line\'s suggested quantity includes '
-                         f'it when both yards have a number (RULES.md 7.9)', hub)
+                         f'({", ".join(ids)}): {hub_buyer} adds this line\'s suggested quantity to '
+                         f'the {self.short(hub)} PO, then it transfers; the {self.short(hub)} line '
+                         f'is {self.short(hub)}\'s own need and does not include it (RULES.md 7.9; '
+                         f'Max 2026-12-17)', hub)
         if etype == 'transfer':
             if cat == 'steel' and any(r['hub_role'] == 'transfer_source' for r in erows):
                 ov = self.overrides.get((hub, item), [])
@@ -545,8 +549,7 @@ def unit_cost(d, yard):
     return c if c is not None else _cost(d.get('unit_cost'))
 
 
-def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True,
-                       add_spoke_shortfalls=True):
+def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True):
     """inputs: planner.sheet.SheetInputs (inputs_from_fixture / inputs_from_staging).
     items: {item code: {'description', 'vendor' (BisTrack supplier), 'category'
     (gen.py cat() key), 'hub_group' (ACT / grid / insulation / stucco, for hub
@@ -580,7 +583,7 @@ def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_belo
     for yard, item in sorted(keys):
         d = items.get(item) or {}
         line = _candidate(yard, item, d, router, data, rules, run_date, overrides,
-                          review_bistrack_below_min, out.counts, add_spoke_shortfalls)
+                          review_bistrack_below_min, out.counts)
         if line is not None:
             lines.append(line)
 
@@ -636,44 +639,22 @@ def _spokes(hub, item, d, router):
     return out
 
 
-def _add_spoke_needs(request, rt, hub, item, d, router, data, rules, run_date):
-    """RULES.md 7.9 on a PO at a hub: put each spoke's own suggestion (under
-    the existing rules) into request['spoke_needs'], or a note why not."""
+def _add_hub_spokes(request, hub, item, d, router):
+    """Max 2026-12-17, rule 3: a PO at a yard other yards get the item from is a
+    hub row. request['hub_spokes'] names those yards; suggest() orders back to
+    the hub's own max after the open transfers out, never adding the spokes."""
     spokes = _spokes(hub, item, d, router)
-    if not spokes:
-        return
-    hub_rows = [r for r in rules.get('hub_items', []) if r['rule_id'] in rt.rule_ids]
-    conflict = sorted(r['rule_id'] for r in hub_rows
-                      if r.get('source_ref') in HUB_MINMAX_COVERS_ALL_YARDS)
-    if conflict:
-        request['spoke_note'] = (
-            f"hub order: the spokes' shortfalls are not added. RULES.md 7.5 says {router.short(hub)}'s "
-            f'min/max already covers all yards for this item ({", ".join(conflict)}), 7.9 says the '
-            f"hub order adds the yards' shortfalls: not picked (rule 11), question for Max")
-        return
-    prow = data.row('planner_minmax', hub, item)
-    if (prow is not None and not router.overrides.get((hub, item))
-            and (prow.get('figures') or {}).get('role') == 'hub'):
-        request['spoke_note'] = (
-            f"hub order: the spokes' shortfalls are not added. {router.short(hub)}'s min/max comes "
-            f"from the planner's hub row (planner.html), which already counts the network's demand; "
-            f"RULES.md 7.9 says the hub order adds the yards' shortfalls: not picked (rule 11), "
-            f'question for Max')
-        return
-    needs = []
-    for y, srt in spokes:
-        _cat, sreq = _request(y, item, d, srt, run_date)
-        sreq['sheet_type'] = ''
-        needs.append(spoke_need(suggest(sreq, data.narrow([item]), rules).as_dict(), y))
-    request['spoke_needs'] = needs
+    if spokes:
+        request['hub_spokes'] = [y for y, _rt in spokes]
 
 
-def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_bt, counts,
-               add_spokes=True):
+def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_bt, counts):
     rt = router.route(yard, item, d)
     line_cat, request = _request(yard, item, d, rt, run_date)
-    if add_spokes and rt.kind == 'po' and rt.sheet != UNROUTED and not rt.rides_hub:
-        _add_spoke_needs(request, rt, yard, item, d, router, data, rules, run_date)
+    if rt.kind == 'po' and rt.sheet != UNROUTED and not rt.rides_hub:
+        _add_hub_spokes(request, yard, item, d, router)
+    if d.get('category_source') == S.SV907_CATEGORY_SOURCE:
+        rt.notes.append(S.SV907_CATEGORY_NOTE)
     s = suggest(request, data.narrow([item]), rules).as_dict()
     f = s.get('figures') or {}
     planner_given = data.inputs.has('planner_minmax')
@@ -690,7 +671,7 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
             _count(counts, 'zero: above min, 0/0, skip or no 12-month sales')
             return None
     elif s['status'] == 'hold':
-        _count(counts, 'hold: one-time skip until its date')
+        _count(counts, HOLD_COUNT)
         return None
     elif has_ov:
         reasons.append(f"no suggested quantity ({s['status']}): " + '; '.join(s['open']))
@@ -711,9 +692,9 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
             return None
     if rt.review:
         reasons.insert(0, rt.review)
-    if f.get('spoke_shortfalls'):
-        rt.notes.append('incl. ' + ', '.join(f'{q:g} for {router.short(y)}' for y, q in
-                                             sorted(f['spoke_shortfalls'].items())) + ' (RULES.md 7.9)')
+    if f.get('transfers_out'):
+        rt.notes.append(f"hub row: {f['transfers_out']:g} on open transfers out taken off; back to "
+                        f'its own max, spokes not added (Max 2026-12-17)')
     stock = data.row('stock', yard, item)
     sales = data.row('sales_12m', yard, item)
     sender = data.row('stock', rt.from_yard, item) if rt.from_yard else None
@@ -856,8 +837,9 @@ def _build_one(key, lines, data, rules, run_date, yards):
             ln.review += [f"would block if ordered: {b['check']}: {b['message']}"
                           for b in res.blocks if b['item'] == ln.item and b['yard'] in (ln.yard, ln.route.from_yard, '')]
     if key == HUB_SHEET and draft:
-        bs.review.append("hub orders add the spokes' shortfalls where both yards have a number "
-                         "(RULES.md 7.9); the network check before a hub PO (7.10) is not applied")
+        bs.review.append("hub orders go back to the hub's own max after the open transfers out; "
+                         "the spokes' shortfalls are not added on top (Max 2026-12-17); the network "
+                         'check before a hub PO (RULES.md 7.10) is not applied')
 
     # Tabs.
     tabs = {}

@@ -78,13 +78,8 @@ REASONS = [
 
 # Reasons whose plain words keep a fact from the raw text (a rule id): (pattern, template).
 # The pattern must match the whole reason, so a reason with more parts is never cut short.
-REASON_PATTERNS = [
-    (re.compile(r'no suggested quantity \(needs_decision\): (\S+) \([^,()]+, no skip_duration\) '
-                r'and an active non-zero min/max override both cover [^;]+ at [^;]+'),
-     'Skip rule {0} has no skip duration, and an active min/max override that is not zero '
-     'also covers this item at this yard. No quantity was suggested; someone has to decide '
-     'which rule applies.'),
-]
+# (Empty since 2026-12-17: a permanent skip now wins over a min/max override, Max's rule 4.)
+REASON_PATTERNS = []
 
 
 def plain_reason(reason):
@@ -143,7 +138,7 @@ NOT_ON_SHEET = {
         'Item and yard pairs with no min/max override, not judged because the planner min/max is not rebuilt yet',
     'not judged: no override and not in planner.html':
         'Item and yard pairs with no min/max override that are not in the planner (planner.html), not judged',
-    'hold: one-time skip until its date': 'Items on a one-time hold until their date',
+    O.HOLD_COUNT: 'Items on a temporary hold (until their date, or until a buyer says to order)',
     'not judged: active override, item not in the stock data (SV 894)':
         'Override rows for items that are not in the stock data',
 }
