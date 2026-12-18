@@ -88,6 +88,7 @@ import argparse
 import json
 import os
 import sys
+from dataclasses import dataclass, field
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -219,39 +220,75 @@ def main(argv=None):
         print('--planner-packs needs --planner-html (or a staging input whose min/max is rebuilt)',
               file=sys.stderr)
         return 2
-    run_date = args.run_date or data.get('run_date')
+    return run_pipeline(data, args.out, args.run_date, planner_html=args.planner_html,
+                        planner_packs=args.planner_packs, engine_config=args.engine_config,
+                        prior_data=args.prior_data, save_engine_config=args.save_engine_config,
+                        no_rebuild=args.no_rebuild, no_history_merges=args.no_history_merges,
+                        no_bistrack_review=args.no_bistrack_review).code
+
+
+@dataclass
+class PipelineRun:
+    """What run_pipeline() built. code: 0 built, 2 refused or not built (nothing
+    useful written). files: names written into the out folder."""
+    code: int
+    run_date: str = None
+    result: object = None          # planner.order_sheets.OrderSheets
+    inputs: object = None          # planner.sheet inputs (with planner_minmax when built)
+    items: dict = None
+    prows: dict = None             # {(yard, CODE): PlannerRow} or None
+    minmax_label: str = None       # 'planner.html' / 'rebuilt min/max (no planner.html)' / None
+    files: list = field(default_factory=list)
+
+
+def _stderr(msg):
+    print(msg, file=sys.stderr)
+
+
+def run_pipeline(data, out, run_date=None, *, planner_html=None, planner_packs=None,
+                 engine_config=None, prior_data=None, save_engine_config=False, no_rebuild=False,
+                 no_history_merges=False, no_bistrack_review=False, log=print, err=_stderr):
+    """The whole build (PR #31 standalone pipeline) for an input already read:
+    inputs, item fills, planner min/max (planner.html or rebuilt from SV
+    782/785/786), order sheets, .xlsx files and the summary page into `out`.
+    engine_config: a file path or an already-parsed dict (never logged).
+    log / err: where the lines go (scripts/nightly_publish.py keeps them quiet:
+    some name files or dollars). Path checks (outside the repository) are the
+    caller's job. Returns a PipelineRun."""
+    run_date = run_date or data.get('run_date')
     if not run_date:
-        print('no run date: pass --run-date or put run_date in the input', file=sys.stderr)
-        return 2
+        err('no run date: pass --run-date or put run_date in the input')
+        return PipelineRun(2)
     inputs = load_inputs(data)
     if inputs.refusal:
-        print(f'refused: {inputs.refusal}. Nothing written.', file=sys.stderr)
-        return 2
+        err(f'refused: {inputs.refusal}. Nothing written.')
+        return PipelineRun(2, run_date)
+    files = []
     items = data.get('items') or {}
     c908 = inputs.counts.get('sv908')
     if c908 is not None:
-        print('SV 908 customer PO lines: ' + ', '.join(f'{k}={v}' for k, v in c908.items()))
+        log('SV 908 customer PO lines: ' + ', '.join(f'{k}={v}' for k, v in c908.items()))
     elif 'supabase' in data and ((data['supabase'] or {}).get('staging') or {}).get('908'):
-        print('SV 908 customer PO lines: not used for this night (see the "data: SV 908" sheet '
-              'flag); customer PO list not given, as before')
+        log('SV 908 customer PO lines: not used for this night (see the "data: SV 908" sheet '
+            'flag); customer PO list not given, as before')
     if 'supabase' in data:
         sb = data['supabase'] or {}
         staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
         items, counts = S.items_from_sv894(sb.get('latest_good_night') or [], staging, items)
-        print('SV 894 item details: ' + ', '.join(f'{k}={v}' for k, v in counts.items()))
+        log('SV 894 item details: ' + ', '.join(f'{k}={v}' for k, v in counts.items()))
     rules = S.load_rules()
     prows_g = None
     pack_report = {}
     packs = None
+    prows, label, cfg = None, None, None
     try:
-        if args.planner_packs:
-            with open(args.planner_packs) as f:
+        if planner_packs:
+            with open(planner_packs) as f:
                 packs = PM.parse_packs(json.load(f), pack_report)
-        page = PM.load_planner_page(args.planner_html) if args.planner_html else None
+        page = PM.load_planner_page(planner_html) if planner_html else None
         rebuilt, rb_report = (None, None)
-        if 'supabase' in data and not args.no_rebuild:
-            rebuilt, rb_report = rebuild_planner_data(data, rules, run_date, args.prior_data)
-        prows, label, cfg = None, None, None
+        if 'supabase' in data and not no_rebuild:
+            rebuilt, rb_report = rebuild_planner_data(data, rules, run_date, prior_data)
         if page is not None:
             cfg = PM.engine_config_from_page(page)
             if rebuilt is not None:
@@ -262,42 +299,47 @@ def main(argv=None):
             prows = PM.compute(page, packs=packs, report=pack_report)
             label = 'planner.html'
             if rebuilt is not None:
-                print('rebuilt vs planner.html: ' + ', '.join(
+                log('rebuilt vs planner.html: ' + ', '.join(
                     f'{k}={v}' for k, v in compare_minmax(rb_rows, prows).items()))
         elif rebuilt is not None:
             cfg_report = {}
             cfg = PM.engine_config_from_rules(rules, cfg_report)
-            if args.engine_config:
-                cfg = PM.merge_engine_config(cfg, PM.load_engine_config(args.engine_config))
+            if engine_config is not None:
+                extra = (PM.load_engine_config(engine_config) if isinstance(engine_config, str)
+                         else PM.validate_engine_config(engine_config))
+                cfg = PM.merge_engine_config(cfg, extra)
             spage = PM.page_with_data(rebuilt, config=cfg)
             report = PM.despike(spage.data)
             prows = PM.compute(spage, packs=packs, report=pack_report)
             label = 'rebuilt min/max (no planner.html)'
-            os.makedirs(args.out, exist_ok=True)
-            with open(os.path.join(args.out, f'planner_data_{run_date}.json'), 'w') as f:
+            os.makedirs(out, exist_ok=True)
+            name = f'planner_data_{run_date}.json'
+            with open(os.path.join(out, name), 'w') as f:
                 json.dump(rebuilt, f)
-            print('engine config: ' + ', '.join(
-                [f'source={"rules+file" if args.engine_config else "rules"}',
+            files.append(name)
+            log('engine config: ' + ', '.join(
+                [f'source={"rules+file" if engine_config is not None else "rules"}',
                  f"hub_departments={len(cfg.get('hub_leaf') or {})}",
                  f"bunk={len(cfg.get('bunk') or {})}", f"box={len(cfg.get('box') or {})}",
                  f"lift={len(cfg.get('lift') or {})}"] +
                 [f'{k}={v}' for k, v in cfg_report.items()]))
             if not cfg.get('hub_leaf'):
-                print('engine config: no hub departments (no rules table maps product groups to '
-                      'them; pass --engine-config); no synthetic hub rows built')
-        elif rb_report is not None and not args.no_rebuild:
-            print('rebuild: SV 782/785/786 not usable for this night ('
-                  + ', '.join(f"{sv}={'ready' if v['ready'] else 'not ready'}"
-                              for sv, v in sorted(rb_report['views'].items()))
-                  + '); no planner min/max')
-        if args.save_engine_config and cfg is not None:
-            os.makedirs(args.out, exist_ok=True)
-            with open(os.path.join(args.out, 'planner_engine_config.json'), 'w') as f:
+                log('engine config: no hub departments (no rules table maps product groups to '
+                    'them; pass --engine-config); no synthetic hub rows built')
+        elif rb_report is not None and not no_rebuild:
+            log('rebuild: SV 782/785/786 not usable for this night ('
+                + ', '.join(f"{sv}={'ready' if v['ready'] else 'not ready'}"
+                            for sv, v in sorted(rb_report['views'].items()))
+                + '); no planner min/max')
+        if save_engine_config and cfg is not None:
+            os.makedirs(out, exist_ok=True)
+            with open(os.path.join(out, 'planner_engine_config.json'), 'w') as f:
                 json.dump(cfg, f, sort_keys=True)
-            print('engine config written: planner_engine_config.json')
+            files.append('planner_engine_config.json')
+            log('engine config written: planner_engine_config.json')
     except PM.PlannerPageError as e:
-        print(f'planner min/max not used: {e}. Nothing written.', file=sys.stderr)
-        return 2
+        err(f'planner min/max not used: {e}. Nothing written.')
+        return PipelineRun(2, run_date, files=files)
     if prows is not None:
         codes = {}
         for name in ('stock', 'setup', 'sales_12m'):
@@ -311,19 +353,19 @@ def main(argv=None):
                     prows_g.setdefault(k, set()).add(p.g)
         items, icounts = PM.items_from_planner(prows, items, codes)
         pc = PM.counts(prows, report)
-        print(f"{label}: planner_rows={pc['planner_rows']} stocked={pc['stocked']} "
-              f"synthetic_hub_rows={pc['synthetic_hub_rows']} despiked_rows={pc['despiked_rows']} "
-              f"categories={len({p.category for pr in prows.values() for p in [pr] + pr.dups})} "
-              f"items_given_category={icounts['category_filled']} "
-              f"category_conflicts={icounts['category_conflict']} "
-              f"hub_group_filled={icounts['hub_group_filled']} "
-              f"hub_group_conflicts={icounts['hub_group_conflict']} "
-              f"abc_filled={icounts['abc_filled']} "
-              f"unit_cost_filled={icounts['cost_filled']} unit_cost_missing={icounts['cost_missing']} "
-              f"unit_cost_conflicts={icounts['cost_conflict']} "
-              f"unit_cost_hub_borrowed={icounts['cost_hub_borrowed']}")
-        if args.planner_packs:
-            print('planner packs (config/packs): ' + ', '.join(
+        log(f"{label}: planner_rows={pc['planner_rows']} stocked={pc['stocked']} "
+            f"synthetic_hub_rows={pc['synthetic_hub_rows']} despiked_rows={pc['despiked_rows']} "
+            f"categories={len({p.category for pr in prows.values() for p in [pr] + pr.dups})} "
+            f"items_given_category={icounts['category_filled']} "
+            f"category_conflicts={icounts['category_conflict']} "
+            f"hub_group_filled={icounts['hub_group_filled']} "
+            f"hub_group_conflicts={icounts['hub_group_conflict']} "
+            f"abc_filled={icounts['abc_filled']} "
+            f"unit_cost_filled={icounts['cost_filled']} unit_cost_missing={icounts['cost_missing']} "
+            f"unit_cost_conflicts={icounts['cost_conflict']} "
+            f"unit_cost_hub_borrowed={icounts['cost_hub_borrowed']}")
+        if planner_packs:
+            log('planner packs (config/packs): ' + ', '.join(
                 f'{k}={pack_report.get(k, 0)}' for k in
                 ('packs_given', 'packs_ignored', 'pack_rows_changed', 'packs_unmatched')))
     if 'supabase' in data:
@@ -333,34 +375,34 @@ def main(argv=None):
             notes907 = []
             items, c907 = S.items_from_sv907(sb.get('latest_good_night') or [], staging, items,
                                              sb.get('load_log'), notes907)
-            print('SV 907 product groups: ' + ', '.join(
+            log('SV 907 product groups: ' + ', '.join(
                 f'{k}={v}' for k, v in c907.items()
                 if not (k.startswith(('filled_', 'conflict_')) and not v)) +
                 f', notes={len(notes907)}')
             items, cfb = S.fill_categories_from_sv907(items)
-            print('SV 907 category fallback: ' + ', '.join(f'{k}={v}' for k, v in cfb.items()))
-            print('categories: ' + ', '.join(f'{k}={v}' for k, v in
-                                             category_counts(items, prows_g).items()))
+            log('SV 907 category fallback: ' + ', '.join(f'{k}={v}' for k, v in cfb.items()))
+            log('categories: ' + ', '.join(f'{k}={v}' for k, v in
+                                           category_counts(items, prows_g).items()))
     result = O.build_order_sheets(inputs, items, run_date, rules=rules,
-                                  review_bistrack_below_min=not args.no_bistrack_review,
-                                  apply_history=not args.no_history_merges)
+                                  review_bistrack_below_min=not no_bistrack_review,
+                                  apply_history=not no_history_merges)
     if result.history:
-        print('history merges: ' + ', '.join(f'{k}={v}' for k, v in result.history.items()))
-    names = O.write_sheets(result, args.out)
+        log('history merges: ' + ', '.join(f'{k}={v}' for k, v in result.history.items()))
+    names = O.write_sheets(result, out)
     html_name = f'order_summary_{result.run_date}.html'
-    with open(os.path.join(args.out, html_name), 'w', encoding='utf-8') as f:
+    with open(os.path.join(out, html_name), 'w', encoding='utf-8') as f:
         f.write(OS.render_summary_html(result, sample=OS.is_sample(result)))
+    files = list(names) + [html_name] + files
     summ = O.summary(result)
     for s in summ['sheets']:
         blocked = f" BLOCKED: {', '.join(s['blocked_sections'])}" if s['blocked_sections'] else ''
-        print(f"{s['file']}: po_lines={s['po_lines']} transfer_lines={s['transfer_lines']} "
-              f"check_lines={s['check_lines']} po_dollars={s['po_dollars']:.0f} "
-              f"po_costed={s['po_lines_costed']} po_no_cost={s['po_lines_no_cost']}{blocked}")
-    print('not on a sheet: ' + ', '.join(f'{k}={v}' for k, v in summ['not_on_sheets'].items()))
-    print(f'{len(names)} order sheets in {args.out}')
-    print(f'summary page: {html_name}')
-    return 0
-
+        log(f"{s['file']}: po_lines={s['po_lines']} transfer_lines={s['transfer_lines']} "
+            f"check_lines={s['check_lines']} po_dollars={s['po_dollars']:.0f} "
+            f"po_costed={s['po_lines_costed']} po_no_cost={s['po_lines_no_cost']}{blocked}")
+    log('not on a sheet: ' + ', '.join(f'{k}={v}' for k, v in summ['not_on_sheets'].items()))
+    log(f'{len(names)} order sheets in {out}')
+    log(f'summary page: {html_name}')
+    return PipelineRun(0, run_date, result, inputs, items, prows, label, files)
 
 if __name__ == '__main__':
     sys.exit(main())

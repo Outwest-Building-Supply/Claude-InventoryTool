@@ -28,7 +28,18 @@ name: bistrack-nightly-load
 # - pull_request: ALWAYS a dry run. The Supabase secrets are not even passed,
 #   and the loader also forces a dry run on pull_request events.
 #
-# Nothing is uploaded (no artifacts). Secret values, tokens and row data are
+# Planner publish (PR #32, job nightly-publish; scripts/nightly_publish.py):
+# after a scheduled load succeeds, builds the buyer sheets from latest_good_night
+# (PR #31 standalone pipeline) and publishes planner_run, planner_minmax_rows,
+# planner_order_lines, planner_sheet_artifacts and the files (private Storage
+# bucket planner-sheets). Until Graham applies
+# supabase/migrations/20261218000000_planner_publish.sql it prints
+# "planner_run table missing, skipping publish" (a scheduled run then fails).
+# - workflow_dispatch publish_only: skip the BisTrack pull and publish from the
+#   current latest_good_night (dry_run still applies).
+# - pull_request: dry run with no secrets (offline self-check of the payloads).
+#
+# Nothing is uploaded as a GitHub artifact. Secret values, tokens and row data are
 # never printed; the log shows counts and PASS/FAIL only.
 
 on:
@@ -44,10 +55,16 @@ on:
         description: 'Force one SmartView to fail so the night is marked failed'
         type: boolean
         default: false
+      publish_only:
+        description: 'Skip BisTrack pull and publish from latest_good_night only'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/bistrack-nightly-load.yml'
       - 'scripts/nightly_load.py'
+      - 'scripts/nightly_publish.py'
+      - 'planner/publish.py'
 
 permissions:
   contents: read
@@ -58,6 +75,7 @@ concurrency:
 
 jobs:
   nightly-load:
+    if: github.event_name != 'workflow_dispatch' || inputs.publish_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -90,3 +108,42 @@ jobs:
           fi
           echo "Running: scripts/nightly_load.py $args"
           python3 scripts/nightly_load.py $args
+
+  nightly-publish:
+    needs: nightly-load
+    # always() so publish_only runs although nightly-load is skipped.
+    if: >-
+      always() && (
+        github.event_name == 'pull_request' ||
+        (github.event_name == 'schedule' && needs.nightly-load.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.publish_only == true) ||
+        (github.event_name == 'workflow_dispatch' && inputs.publish_only != true &&
+         inputs.dry_run != true && inputs.simulate_failure != true &&
+         needs.nightly-load.result == 'success')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build the planner sheets and publish to Supabase (counts only)
+        env:
+          # Not passed on pull requests, so a pull request run cannot write.
+          SUPABASE_URL: ${{ github.event_name != 'pull_request' && secrets.SUPABASE_URL || '' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ github.event_name != 'pull_request' && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}
+          PLANNER_ENGINE_CONFIG_JSON: ${{ github.event_name != 'pull_request' && secrets.PLANNER_ENGINE_CONFIG_JSON || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            args="--dry-run"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_DRY_RUN" = "true" ]; then
+            args="--dry-run"
+          fi
+          echo "Running: scripts/nightly_publish.py $args"
+          python3 scripts/nightly_publish.py $args

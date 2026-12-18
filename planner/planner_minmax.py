@@ -426,6 +426,13 @@ def load_engine_config(path):
     subset of ENGINE_CONFIG_KEYS). Unknown keys or wrong shapes fail loudly."""
     with open(path, encoding='utf-8') as f:
         cfg = json.load(f)
+    return validate_engine_config(cfg)
+
+
+def validate_engine_config(cfg):
+    """Check an engine config already parsed (e.g. from an environment
+    variable, never written to the repository). Same rules as
+    load_engine_config(); returns cfg."""
     if not isinstance(cfg, dict):
         raise PlannerPageError('engine config: expected a JSON object')
     bad = sorted(set(cfg) - set(ENGINE_CONFIG_KEYS))
