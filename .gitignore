@@ -3,3 +3,11 @@ supabase/.temp/
 .env
 .env.*
 __pycache__/
+
+# Next.js dashboard (PR #33)
+node_modules/
+.next/
+out/
+.env*.local
+*.tsbuildinfo
+next-env.d.ts

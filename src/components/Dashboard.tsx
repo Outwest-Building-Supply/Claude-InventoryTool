@@ -1,0 +1,164 @@
+'use client';
+
+// Dashboard shell: header (title, freshness stamp, run / diff selector, user,
+// sign out) and the two views. All data comes from /api/planner/* (signed-in,
+// read-only); nothing is cached in the browser beyond this page's memory.
+
+import { createBrowserClient } from '@supabase/ssr';
+import { useEffect, useState } from 'react';
+import BuyerSheetsView from './BuyerSheetsView';
+import PlannerView from './PlannerView';
+import { fmtDateTime } from '@/lib/format.ts';
+import type { PlannerRun } from '@/lib/types.ts';
+
+interface Props {
+  email: string;
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+}
+
+type Tab = 'planner' | 'sheets';
+
+interface RunPayload {
+  latest: PlannerRun | null;
+  recent: PlannerRun[];
+}
+
+function runLabel(r: PlannerRun): string {
+  return `${r.run_date} · run ${r.id}`;
+}
+
+export default function Dashboard({ email, supabaseUrl, supabaseAnonKey }: Props) {
+  const [tab, setTab] = useState<Tab>('planner');
+  const [runs, setRuns] = useState<RunPayload | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [runId, setRunId] = useState<number | null>(null);
+  const [prevRunId, setPrevRunId] = useState<number | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    fetch('/api/planner/run', { cache: 'no-store' })
+      .then(async (r) => {
+        if (r.status === 401) {
+          window.location.assign('/login');
+          return null;
+        }
+        if (!r.ok) throw new Error(`run list failed (${r.status})`);
+        return (await r.json()) as RunPayload;
+      })
+      .then((p) => {
+        if (!live || !p) return;
+        setRuns(p);
+        setRunId(p.latest?.id ?? null);
+      })
+      .catch((e: Error) => live && setErr(e.message));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function signOut() {
+    const supabase = createBrowserClient(supabaseUrl, supabaseAnonKey);
+    await supabase.auth.signOut();
+    window.location.assign('/login');
+  }
+
+  const run = runs?.recent.find((r) => r.id === runId) ?? (runs?.latest?.id === runId ? runs?.latest : null) ?? null;
+  const isLatest = !!run && run.id === runs?.latest?.id;
+  const prevChoices = (runs?.recent ?? []).filter((r) => r.id !== runId);
+
+  return (
+    <main className="wrap">
+      <header className="top">
+        <div>
+          <div className="eyebrow">Outwest Building Supply · Replenishment &amp; forecasting</div>
+          <h1>Replenishment Planner</h1>
+          <p>
+            Nightly min and max for every item at every yard, and the buyer sheets built from them, read from the planner
+            publish tables. Read only. Click any row to see the breakdown.
+          </p>
+        </div>
+        <div className="stamp">
+          {run ? (
+            <>
+              <div>
+                Run date <b>{run.run_date}</b> · night {run.night_id} · run {run.id}
+              </div>
+              <div>
+                {run.engine_mode} · finished {fmtDateTime(run.finished_at)}{' '}
+                <span className={`badge ${run.status}`}>{run.status}</span>
+                {!isLatest && <span className="badge warn" style={{ marginLeft: 6 }}>older run</span>}
+              </div>
+            </>
+          ) : (
+            <div>{runs ? 'No passed planner run yet' : 'Loading runs…'}</div>
+          )}
+          {runs && runs.recent.length > 0 && (
+            <div className="runsel">
+              <label htmlFor="runSel" className="eyebrow">
+                Run
+              </label>
+              <select
+                id="runSel"
+                value={runId ?? ''}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setRunId(v);
+                  if (prevRunId === v) setPrevRunId(null);
+                }}
+              >
+                {runs.recent.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {runLabel(r)}
+                    {r.id === runs.latest?.id ? ' (latest)' : ''}
+                  </option>
+                ))}
+              </select>
+              <label htmlFor="prevSel" className="eyebrow">
+                Compare to
+              </label>
+              <select id="prevSel" value={prevRunId ?? ''} onChange={(e) => setPrevRunId(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">No comparison</option>
+                {prevChoices.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {runLabel(r)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="who">
+            <span>{email}</span>
+            <button className="btn ghost sm" onClick={signOut}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {err && (
+        <section className="panel crit" role="alert">
+          {err}
+        </section>
+      )}
+      {runs && !runs.latest && (
+        <section className="panel warn" role="status">
+          The latest planner run did not pass (or none has run yet), so there is nothing to show. The dashboard never falls
+          back to an older run on its own; pick one from the run list if one is listed.
+        </section>
+      )}
+
+      <nav className="tabs" role="tablist" aria-label="View">
+        <button className="tab" role="tab" aria-selected={tab === 'planner'} onClick={() => setTab('planner')}>
+          Planner (min/max &amp; reporting)
+        </button>
+        <button className="tab" role="tab" aria-selected={tab === 'sheets'} onClick={() => setTab('sheets')}>
+          Buyer sheets
+        </button>
+      </nav>
+
+      {runId !== null && tab === 'planner' && <PlannerView runId={runId} prevRunId={prevRunId} />}
+      {runId !== null && tab === 'sheets' && run && <BuyerSheetsView key={runId} run={run} />}
+    </main>
+  );
+}

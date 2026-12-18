@@ -66,3 +66,30 @@ jobs:
             echo "::error title=Error tests broken::$other error test(s) fail for a reason other than not implemented (FAIL (other)); see the job summary"
             exit 1
           fi
+
+  # PR #33: the Next.js dashboard (repo root package.json). Typecheck, unit
+  # tests (node:test, made-up data, no network) and a production build with no
+  # Supabase variables set (the app must build without them).
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'

@@ -44,11 +44,16 @@ Exists today:
 
 - `planner/publish.py` + `scripts/nightly_publish.py` (PR #32, 2026-12-18): nightly planner compute and Supabase publish. Reads `latest_good_night` and its staging rows (GET, paged), runs `scripts/build_order_sheets.py run_pipeline()` (the PR #31 pipeline, shared), and publishes `planner_run`, `planner_minmax_rows`, `planner_order_lines`, `planner_sheet_artifacts` and the files (private Storage bucket `planner-sheets`). Migration `20261218000000_planner_publish.sql` is a file only, NOT applied. Engine config from `--engine-config FILE` or `PLANNER_ENGINE_CONFIG_JSON` (never logged). `--dry-run` never writes; pull requests are always dry runs. Prints counts, ids, engine_mode and PASS/FAIL only. Workflow job `nightly-publish` in `bistrack-nightly-load.yml` (`publish_only` input). Tests: `tests/test_nightly_publish.py`.
 
+- Next.js dashboard (PR #33, 2026-12-18; Vercel project `claude-inventorytool`, app at the repo root: `package.json`, `next.config.ts`, `tsconfig.json`, `src/`). Read-only view of the PR #32 publish tables, styled after planner.html (styles only; no planner.html data is copied). Two tabs: Planner (min/max: yard chips, KPI tiles, filters, sortable paged table, sparklines, "Copy view as CSV", item detail panel, night-over-night diff, what-if tuning bar that is Off by default and only estimates in the browser) and Buyer sheets (order lines by sheet / yard / section, "why" rows, .xlsx and summary downloads). Sign-in: Supabase Auth email + password (`/login`, no sign-up; users are invited in Supabase Auth). `/api/planner/{run,minmax,orders,artifacts,artifacts/download}` check the signed-in user first (401 JSON), then read with `SUPABASE_SERVICE_ROLE_KEY` on the server only (tables keep RLS with no policies). Downloads: the file must be a `planner_sheet_artifacts` row of that run (60-second signed URL). Vercel env vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`; optional `PLANNER_ALLOWED_EMAILS` / `PLANNER_ALLOWED_EMAIL_DOMAINS` (comma lists). Missing vars show a configuration page, never a crash. Pure logic in `src/lib/` (handlers take injected deps); tests in `web-tests/` (node:test, made-up data). Hard rule 6 (decision 10, no planner front end on Vercel) predates this PR: Graham to confirm and update it; preview builds only until then.
+
 Planned:
 
 - The sheet builder's open items (skip check, and the named decisions that still stop a suggested quantity): see `STATUS.md` "Sheet builder" and "Suggested quantities". `planner/suggest.py` (2026-12-15) is the suggested-quantity math (pure function; `build_sheet(..., suggest=True)` puts it beside the buyer's qty, never replacing it); tests in `tests/test_suggest.py`. SmartView columns for 893/894/846/847/837/866 are mapped in `SV_COLUMNS` from the live read-only probe headers (2026-12-15); 846/847 read the yard from `Branch ID` via `yards.branch_id`.
 
 ## Running tests
+
+Dashboard (Node 24, local deps only, `npm install` / `npm ci`): `npx tsc --noEmit`, `npm test` (node:test over `web-tests/*.test.ts`), `npm run build` (builds with no env vars). CI job `dashboard` in `tests.yml` runs all three.
+
 
 Tests live in `tests/` and use the standard library `unittest` module (pytest is not installed; don't install it).
 
