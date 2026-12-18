@@ -670,6 +670,9 @@ class PlannerRow:
     uc: float = None           # the page's unit cost (24-month average cost per page unit), > 0 or None
     pack_set: object = None    # shared pack count from config/packs (Max 2026-12-17), or None
     pack_unit: str = None      # its unit: 'lift' (steel), 'bunk' (drywall), else the list unit or 'pack'
+    m: list = None             # monthly units sold, oldest first (the page row's 'm', matching data['months']),
+    #                            after despike and the hub pass: a synthetic hub row carries the network sum,
+    #                            a real hub row keeps its own yard's history. Display only (sparklines); not in as_dict().
 
     def as_dict(self):
         return {k: getattr(self, k) for k in ('yard', 'code', 'min', 'max', 'stock', 'abc', 'role',
@@ -950,7 +953,8 @@ def compute(page, settings=None, packs=None, report=None):
             stock=bool(o['stock']), abc=r.get('abc'), role=r.get('role'), syn=bool(r.get('syn')),
             hub=r.get('hub'), hub_group=leaf_hub.get(r.get('hub'), '') if r.get('hub') else '',
             g=r.get('g'), lg=r.get('lg'), dwF=_num_out(o['dwF']), ss=_num_out(o['ss']),
-            lot=_num_out(o['lot']), Lm=_num_out(o['Lm']), uc=page_unit_cost(r.get('uc')))
+            lot=_num_out(o['lot']), Lm=_num_out(o['Lm']), uc=page_unit_cost(r.get('uc')),
+            m=list(r['m']) if isinstance(r.get('m'), list) else None)
         if r.get('pkSet') is not None:
             pr.pack_set = r['pkSet']
             pr.pack_unit = 'lift' if is_steel(r, page.steel_lg) else r.get('pku')

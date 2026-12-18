@@ -10,7 +10,7 @@ import { fmtDelta, fmtMoney, fmtNum } from '@/lib/format.ts';
 import type { MinmaxRowWithDiff } from '@/lib/types.ts';
 import type { WhatIfResult } from '@/lib/whatif.ts';
 
-const KNOWN = new Set(['role', 'hub', 'g', 'lg', 'dwF', 'ss', 'lot', 'pack_set', 'pack_unit', 'duplicate_page_rows']);
+const KNOWN = new Set(['role', 'hub', 'g', 'lg', 'dwF', 'ss', 'lot', 'pack_set', 'pack_unit', 'duplicate_page_rows', 'm']);
 
 function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -108,8 +108,9 @@ export default function ItemDetail({
         )}
       </div>
       <div>
-        <div className="eyebrow">Demand trend</div>
+        <div className="eyebrow">Monthly demand, oldest to newest</div>
         <Sparkline details={d} />
+        {row.is_synthetic_hub && Array.isArray(d.m) && <p className="note">Sum of the yards this hub refills.</p>}
         <dl className="kv">
           <dt>Role</dt>
           <dd>{role}</dd>
