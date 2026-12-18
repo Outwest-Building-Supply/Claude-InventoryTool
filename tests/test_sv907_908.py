@@ -532,7 +532,7 @@ class TestProbeAggregates(unittest.TestCase):
         self.assertNotIn('Test Group', out)
 
     def test_probe_views_and_always_exit_zero(self):
-        self.assertEqual(P.VIEWS, (845, 893, 846, 847, 837, 866, 907, 908))
+        self.assertEqual(P.VIEWS, (845, 893, 846, 847, 837, 866, 907, 908, 782, 785, 786))
         # No credentials: login fails before any request (no network), still exit 0.
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as d, redirect_stdout(out):

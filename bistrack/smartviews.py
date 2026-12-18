@@ -69,6 +69,11 @@ SMARTVIEWS = {
           # (planner/sheet.py customer_po_lines_from_sv908), instead of
           # BisTrack's flag deciding alone; the probe counts both kinds.
           'default_filters': {'Branch': '', 'ProductCode': '', 'Show': 'A'}},
+    # Max's refresh.py / rebuild_data.py (2026-12-17): stock (782), demand (785),
+    # lead time (786). TODO: confirm filter names and API access with Hugh.
+    782: {'name': None, 'filters_confirmed': False, 'default_filters': {}},
+    785: {'name': None, 'filters_confirmed': False, 'default_filters': {}},
+    786: {'name': None, 'filters_confirmed': False, 'default_filters': {}},
 }
 
 # Header names that may hold the item code, tried in order (compared without

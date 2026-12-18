@@ -142,7 +142,7 @@ class TestAllowlist(BisTrackTestBase):
         self.assertEqual(len(self.fake.requests), before)
 
     def test_allowlists_match_spec_brief(self):
-        self.assertEqual(ALLOWED_SMARTVIEW_IDS, {893, 894, 845, 846, 847, 837, 866, 907, 908})
+        self.assertEqual(ALLOWED_SMARTVIEW_IDS, {782, 785, 786, 893, 894, 845, 846, 847, 837, 866, 907, 908})
         self.assertEqual(set(smartviews.SMARTVIEWS), set(ALLOWED_SMARTVIEW_IDS))
         self.assertEqual(smartviews.default_filters(894), {'Branch': '', 'Supplier': '', 'ProductCode': ''})
         self.assertEqual(smartviews.default_filters(845), {'Branch': '', 'ProductCode': '', 'Months': ''})

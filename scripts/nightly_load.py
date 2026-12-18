@@ -80,7 +80,7 @@ from bistrack.smartviews import default_filters  # noqa: E402
 SMARTVIEWS = (893, 894, 846, 847, 837, 866)
 # Pulled after SMARTVIEWS; their result never changes the night's pass/fail
 # (module docstring). 907 product groups, 908 open customer PO lines.
-OPTIONAL_SMARTVIEWS = (907, 908)
+OPTIONAL_SMARTVIEWS = (907, 908, 782, 785, 786)
 # The view --simulate-failure forces to fail (no BisTrack call is made for it).
 SIMULATED_FAILURE_VIEW = 866
 BATCH_SIZE = 500

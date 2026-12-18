@@ -31,7 +31,7 @@ SERVICE_KEY = 'eyJFAKE-service-role-key-0000'
 SB_SECRET_KEY = 'sb_secret_FAKE-0000'
 # Made-up "row data" the fake PostgREST quotes in an error body; must never be printed.
 ROW_DATA_IN_ERROR = 'Failing row contains (ITEM0042, SECRET-ROW)'
-TOTALS = {893: 70, 894: 1203, 846: 12, 847: 9, 837: 28, 866: 501, 907: 1250, 908: 37}
+TOTALS = {893: 70, 894: 1203, 846: 12, 847: 9, 837: 28, 866: 501, 907: 1250, 908: 37, 782: 14, 785: 19, 786: 11}
 ALL_VIEWS = nightly_load.SMARTVIEWS + nightly_load.OPTIONAL_SMARTVIEWS
 
 
@@ -170,10 +170,10 @@ class TestPassingNight(NightlyLoadBase):
         self.assertEqual(code, 0, err)
         self.assertEqual(err, '')
         lines = out.strip().split('\n')
-        self.assertEqual(len(lines), 9)   # six views, two optional views, the night
+        self.assertEqual(len(lines), 12)  # six views, five optional views, the night
         self.assertEqual(lines[1], 'SmartView 894 rows=1203 pages=3 complete=PASS load=PASS')
         self.assertTrue(lines[-1].startswith('Night 1 status=passed; 6 of 6 views passed'))
-        self.assertIn('optional (not counted): 907 passed, 908 passed', lines[-1])
+        self.assertIn('optional (not counted): 907 passed, 908 passed, 782 passed, 785 passed, 786 passed', lines[-1])
         self.assertEqual(md, out)
         n = self.night()
         self.assertEqual(n['status'], 'passed')
@@ -325,7 +325,7 @@ class TestDryRun(NightlyLoadBase):
         self.assertEqual(self.db.requests, [])
         self.assertIn('SmartView 866 rows=501 pages=2 complete=PASS load=PASS', out)
         self.assertIn('dry run: nothing written to Supabase', out)
-        self.assertEqual(len(self.fake.smartview_calls()), 13)   # 9 for the six, 3 + 1 for 907 / 908
+        self.assertEqual(len(self.fake.smartview_calls()), 16)   # 9 for the six, 3 + 1 for 907 / 908, 1 each for 782 / 785 / 786
 
     def test_dry_run_needs_no_supabase_secrets(self):
         env = self.env()
@@ -368,8 +368,8 @@ class TestOptionalViews(NightlyLoadBase):
     def unapplied_migration(self):
         # 20261217000000_sv907_sv908.sql not applied: no staging tables, and the
         # Session 4 load_log check refuses 907 / 908.
-        self.db.missing_tables = {'bistrack_sv907', 'bistrack_sv908'}
-        self.db.log_reject_svs = {907, 908}
+        self.db.missing_tables = {nightly_load.table_for(sv) for sv in nightly_load.OPTIONAL_SMARTVIEWS}
+        self.db.log_reject_svs = set(nightly_load.OPTIONAL_SMARTVIEWS)
 
     def test_tables_missing_skipped_night_still_passes(self):
         self.unapplied_migration()
@@ -382,7 +382,7 @@ class TestOptionalViews(NightlyLoadBase):
         n = self.night()
         self.assertEqual(n['status'], 'passed')
         self.assertEqual(n['note'], '6 of 6 views passed; optional (not counted): '
-                                    '907 skipped (table missing), 908 skipped (table missing)')
+                                    '907 skipped (table missing), 908 skipped (table missing), 782 skipped (table missing), 785 skipped (table missing), 786 skipped (table missing)')
         logs = self.db.logs()
         self.assertEqual(set(logs), set(nightly_load.SMARTVIEWS))   # no load_log row for 907/908
         self.assertNotIn('bistrack_sv907', self.db.tables)
@@ -488,7 +488,7 @@ class TestMigration907908(unittest.TestCase):
         sql = _strip_comments(self.sql())
         created = re.findall(r'create table public\.(\w+) \((.*?)\);', sql, re.S)
         self.assertEqual({t for t, _ in created},
-                         {nightly_load.table_for(sv) for sv in nightly_load.OPTIONAL_SMARTVIEWS})
+                         {'bistrack_sv907', 'bistrack_sv908'})
         old = _strip_comments(_sql())
         shape = re.search(r'create table public\.bistrack_sv893 \((.*?)\);', old, re.S).group(1)
         for t, body in created:
