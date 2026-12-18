@@ -25,6 +25,16 @@ the defaults in S, plus original/despike.py and original/gen.py cat():
   abc_by_yard) for planner/order_sheets.py; never picks between yards.
 - planner_dataset(): rows for the optional 'planner_minmax' dataset that
   planner/suggest.py reads.
+- Shared pack counts (Max 2026-12-17, rule 2): the page's Firestore document
+  config/packs ({"rows": {"<yard>|<CODE>": {"q": n, "by", "at"}}}, written by
+  the page's pack dialog for one yard or "all yards") is shared by everyone,
+  so a pack set there replaces the pack count for everyone. parse_packs()
+  reads it; compute(page, packs=...) applies it as the page's applyPacks()
+  does (after the hub pass: steel gets lift = n and no half lift; other rows
+  pk = n, unit bunk for drywall, else the list unit or 'pack'). Empty by
+  default (as calc.js runs today). Lead-time overrides (S.ovr) and hand-set
+  safety stock (S.ssItem) live in the browser's localStorage (per person,
+  not shared), so they stay ignored, as in calc.js.
 
 JS semantics kept on purpose (each one is named where it is used): null reads
 as 0 in arithmetic, NaN propagates (Math.ceil(NaN) is NaN, Math.max(1, NaN) is
@@ -508,6 +518,8 @@ class PlannerRow:
     Lm: float = None           # lead time used (days)
     dups: list = field(default_factory=list)   # other page rows with the same (yard, CODE)
     uc: float = None           # the page's unit cost (24-month average cost per page unit), > 0 or None
+    pack_set: object = None    # shared pack count from config/packs (Max 2026-12-17), or None
+    pack_unit: str = None      # its unit: 'lift' (steel), 'bunk' (drywall), else the list unit or 'pack'
 
     def as_dict(self):
         return {k: getattr(self, k) for k in ('yard', 'code', 'min', 'max', 'stock', 'abc', 'role',
@@ -534,10 +546,68 @@ def _num_out(x):
     return x
 
 
-def engine_rows(page, settings=None):
+def parse_packs(doc, report=None):
+    """{'<yard>|<CODE>': count} from the page's shared config/packs document.
+
+    doc: {"rows": {key: {"q": n, ...}}} (the document) or the rows map itself;
+    None or {} means no packs (the default). A value is used only when q is a
+    number above zero (the page's `o.q > 0`); anything else is ignored and
+    counted. 'by' / 'at' are ignored. report (optional dict) gets
+    packs_given and packs_ignored. Keys are kept as the page writes them
+    (yard + '|' + code upper-cased), so they match only what the page matches."""
+    rep = report if report is not None else {}
+    rows = (doc or {}).get('rows', doc) if isinstance(doc, dict) else None
+    if doc and not isinstance(rows, dict):
+        raise PlannerPageError('config/packs: expected {"rows": {"<yard>|<CODE>": {"q": n}}}')
+    out, ignored = {}, 0
+    for key, v in sorted((rows or {}).items()):
+        q = v.get('q') if isinstance(v, dict) else v
+        if isinstance(q, str):
+            try:
+                q = float(q.strip())
+            except ValueError:
+                q = None
+        if isinstance(q, bool) or not isinstance(q, (int, float)) or not math.isfinite(q) or q <= 0:
+            ignored += 1
+            continue
+        out[str(key)] = int(q) if float(q).is_integer() else q
+    rep['packs_given'] = len(rows or {})
+    rep['packs_ignored'] = ignored
+    return out
+
+
+def apply_packs(rows, packs, page, report=None):
+    """The page's applyPacks() on engine rows (in place): a shared pack count
+    replaces the row's pack. Steel: lift = n, no half lift, liftSrc 'set in
+    planner'; other rows: pk = n, pku 'bunk' for drywall, else the list unit
+    or 'pack'. report gets pack_rows_changed and packs_unmatched (keys with no
+    page row)."""
+    rep = report if report is not None else {}
+    used, changed = set(), 0
+    for r in rows:
+        key = _jstr(r.get('y')) + '|' + _upper(r.get('c'))
+        q = (packs or {}).get(key)
+        if q is None:
+            continue
+        used.add(key)
+        changed += 1
+        r['pkSet'] = q
+        if is_steel(r, page.steel_lg):
+            r['lift'], r['half'], r['liftSrc'] = q, [], 'set in planner'
+        else:
+            base_unit = r.get('pku')
+            r['pk'] = q
+            r['pku'] = 'bunk' if is_dry(r) else (base_unit if _truthy(base_unit) else 'pack')
+    rep['pack_rows_changed'] = changed
+    rep['packs_unmatched'] = len(set(packs or {}) - used)
+    return rows
+
+
+def engine_rows(page, settings=None, packs=None, report=None):
     """The page's D.rows after the pack, hub and ABC passes (a copy; the page is
     not changed), and the settings used. Synthetic hub rows are appended in
-    group order, as the page pushes them."""
+    group order, as the page pushes them. packs: parse_packs() output (shared
+    config/packs), applied after the hub pass as the page does; None: none."""
     s = _settings(settings)
     rows = copy.deepcopy(page.data['rows'])
     seas = page.data['seas']
@@ -551,6 +621,8 @@ def engine_rows(page, settings=None):
                      else page.hub) if hub else None
     if s['hub'].get('on'):
         _hub_pass(rows, seas)
+    if packs:
+        apply_packs(rows, packs, page, report)
     _abc(rows, page.yards)
     return rows, s
 
@@ -707,15 +779,17 @@ def calc(r, page, s, fm):
             'cyc': cyc, 'bk': bk}
 
 
-def compute(page, settings=None):
+def compute(page, settings=None, packs=None, report=None):
     """{(yard, CODE): PlannerRow} for every page row (and synthetic hub row),
     with the page defaults unless settings are given. Refuses when the page's
-    own defaults no longer match DEFAULTS (the port would silently differ)."""
+    own defaults no longer match DEFAULTS (the port would silently differ).
+    packs: shared config/packs counts (parse_packs()); empty by default.
+    report (optional dict): apply_packs() counts."""
     if settings is None and page.settings_drift:
         raise PlannerPageError('planner page defaults differ from planner_minmax.DEFAULTS for: '
                                + ', '.join(sorted(page.settings_drift))
                                + '; update the port before using its min/max')
-    rows, s = engine_rows(page, settings)
+    rows, s = engine_rows(page, settings, packs, report)
     fm = s['fm'] or fm_from_asof(page.data['asof'])
     leaf_hub = HUB_GROUP
     out = {}
@@ -727,6 +801,9 @@ def compute(page, settings=None):
             hub=r.get('hub'), hub_group=leaf_hub.get(r.get('hub'), '') if r.get('hub') else '',
             g=r.get('g'), lg=r.get('lg'), dwF=_num_out(o['dwF']), ss=_num_out(o['ss']),
             lot=_num_out(o['lot']), Lm=_num_out(o['Lm']), uc=page_unit_cost(r.get('uc')))
+        if r.get('pkSet') is not None:
+            pr.pack_set = r['pkSet']
+            pr.pack_unit = 'lift' if is_steel(r, page.steel_lg) else r.get('pku')
         pr.category = category({'g': pr.g, 'lg': pr.lg, 'hub': pr.hub})
         key = (pr.yard, code_key(pr.code))
         if key in out:
@@ -874,11 +951,13 @@ def planner_dataset(planner_rows, codes=None):
     for (_yard, k), pr in sorted(planner_rows.items()):
         for p in [pr] + list(pr.dups):
             item = (codes or {}).get(k) or str(p.code).strip()
+            figures = {'abc': p.abc, 'role': p.role, 'syn': p.syn, 'dwF': p.dwF,
+                       'ss': p.ss, 'lot': p.lot, 'Lm': p.Lm}
+            if p.pack_set is not None:   # shared config/packs (planner/suggest.py _planner_pack)
+                figures['pack_set'], figures['pack_unit'] = p.pack_set, p.pack_unit
             out.append({'yard': p.yard, 'item': item,
                         'min': p.min if p.stock else 0, 'max': p.max if p.stock else 0,
-                        'stock': p.stock, 'source': SOURCE,
-                        'figures': {'abc': p.abc, 'role': p.role, 'syn': p.syn, 'dwF': p.dwF,
-                                    'ss': p.ss, 'lot': p.lot, 'Lm': p.Lm}})
+                        'stock': p.stock, 'source': SOURCE, 'figures': figures})
     return out
 
 

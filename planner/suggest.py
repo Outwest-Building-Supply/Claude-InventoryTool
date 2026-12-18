@@ -22,15 +22,27 @@ Recorded rules it follows (sources in brackets):
   (planner/planner_minmax.py), when the optional dataset 'planner_minmax' is
   given and has the (yard, item). Used like an override: a flag (not a stop)
   when SV 893 differs on a PO; on a transfer a disagreement is the same open
-  decision as override vs BisTrack (rule 11). A planner row with stock False
-  (the page shows no min/max) is 0/0. Not in planner.html: no number, as
-  before. A skip with no skip_duration still wins (skip_vs_override is about
-  override rows only). [RULES.md 1.6, 2.7; original/calc.js]
+  decision as override vs BisTrack (rule 11), except on Grand Junction
+  transfers (below). A planner row with stock False (the page shows no
+  min/max) is 0/0. Not in planner.html: no number, as before.
+  [RULES.md 1.6, 2.7; original/calc.js]
+- Grand Junction transfers (Max 2026-12-17, rule 5): on a transfer out of
+  GJ the override / planner min/max wins over a different SV 893 min/max
+  (flagged, not a stop), at both yards. Except where GJ's min/max covers all
+  yards (hub_items rows with source_ref in GJ_BISTRACK_SOURCE_REFS, the
+  Prime Source container screws, and the items in GJ_BISTRACK_ITEMS, WM48):
+  there GJ's min/max on the transfer is BisTrack's (SV 893). Other transfers:
+  a disagreement is still the open decision transfer_minmax_override_vs_bistrack.
 - 0/0 means order on demand: nothing suggested. [RULES.md 10.6]
-- Skips: permanent skips and skips with no duration give 0; an unexpired
-  one-time hold gives no number until its date; an expired hold is ignored.
-  [rules/README.md "Skips vs min/max (Q18)" and "Flag, no suggestion, until a
-  date"; RULES.md 9.7, 9.8]
+- Skips (Max 2026-12-17, rule 4): a permanent skip (any SKIP_ZERO_TYPES
+  type that is not a temporary hold) gives 0 and wins over a min/max
+  override (flagged when the override is not 0/0). A temporary hold gives no
+  number and does NOT set the min/max to 0/0: skip_type 'hold', a one-time
+  skip_duration, or (unless skip_duration is 'permanent') a reason matching
+  HOLD_RE (the HOLD regex of Max's build_minmax.py). An unexpired one-time
+  hold waits for its date; an expired one is ignored. A permanent skip wins
+  over a hold on the same line. [rules/README.md "Skips vs min/max (Q18)"
+  and "Flag, no suggestion, until a date"; RULES.md 9.7, 9.8]
 - Whole packs from pack_sizes.csv (active rows, po / transfer), rounded up.
   Explicit order_by rules: nearest full pallet at least 1 (Western Interior
   grid), whole trucks nearest at least 1 (58F12), one lift per order (CCW),
@@ -55,16 +67,20 @@ Recorded rules it follows (sources in brackets):
 - Never-out items: network supply (planner/plan.py plan_item) is shown and
   the run-out test is flagged as not built. [never_out.csv]
 
-- Hub POs cover their yards (RULES.md 7.9), when the caller passes
-  request['spoke_needs'] (planner/order_sheets.py does, for a PO at a yard
-  that other yards get the item from by transfer or ride on). Each spoke's
-  need is that spoke's own suggestion under these same rules (a transfer:
-  the whole-pack need before the hub's spare caps it; a line that rides the
-  hub order: its PO quantity). The transfers T come out of the hub's
-  position; if that leaves the hub at or below its min, the hub orders up to
-  max from there: (max - position) + T, noted with the yards. Ceiling tile
-  (ACT) hub POs use the same sum (7.9, second sentence). A spoke with no
-  number adds nothing and is flagged; it is never guessed.
+- Hub rows (Max 2026-12-17, rule 3): the spokes' shortfalls are NOT added
+  on top. A hub PO orders back to the hub's own max after the transfers that
+  are leaving it: position after transfers = free + open POs (after the
+  customer PO exclusion) + transfers in - transfers out, where transfers out
+  are the open SV 837 transfers from the hub yard; at or below min, order
+  max - that. A PO is a hub row when the caller passes request['hub_spokes']
+  (planner/order_sheets.py does, for a PO at a yard other yards get the item
+  from by transfer or ride on) or the planner min/max used is a planner.html
+  hub row (role 'hub').
+- Shared pack counts (Max 2026-12-17, rule 2): a planner_minmax row whose
+  figures carry 'pack_set' (planner.html config/packs, shared by everyone;
+  planner/planner_minmax.py) gives the pack on a PO line at that yard when
+  no pack_sizes row applies. A pack_sizes row with a different multiple is a
+  conflict: no number (pack_rules_disagree, rule 11).
 
 Not built here (flagged or listed in STATUS.md): weeks-of-cover caps (16
 weeks at winter pace, 90 days; RULES.md 3.8, 8.3), "no other yard over max"
@@ -75,6 +91,7 @@ group.
 """
 import json
 import math
+import re
 from dataclasses import asdict, dataclass, field
 
 from . import checks as C
@@ -92,15 +109,13 @@ OPEN_DECISIONS = {
         "planner's own min/max, not BisTrack's (SV 893). Settled for items in planner.html when "
         "the planner_minmax dataset is given; still open for items not in it."),
     'transfer_minmax_override_vs_bistrack': (
-        'On a transfer, an active minmax_overrides row and BisTrack (SV 893) disagree: '
-        'which wins is not decided (STATUS.md, sheet builder open item 5).'),
+        'On a transfer that is not out of Grand Junction, an active minmax_overrides row (or '
+        'the planner min/max) and BisTrack (SV 893) disagree: which wins is not decided '
+        '(STATUS.md, sheet builder open item 5). Settled for GJ transfers (Max 2026-12-17).'),
     'rounding_over_max': (
         'Rounding up to a whole pack ends over max (PO: more than 10% over; transfer: any): '
         'RULES.md 3.7 whole packs vs 3.8 ends at or under max.'),
     'pack_rules_disagree': 'Two active pack_sizes rows give different multiples (rule 11).',
-    'skip_vs_override': ('A skip row with no skip_duration covers an item that also has an '
-                         'active non-zero min/max override (rules/README.md says they do not '
-                         'overlap; today only GJ DVTF: SK0238 vs MM0647).'),
     'history_merge_undecided': ('12-month sales are 0 and an undecided history merge '
                                 '(HM0002 / HM0003) touches the item.'),
     'missing_data': ('Input data needed for the number is missing; whether that blocks the '
@@ -108,21 +123,31 @@ OPEN_DECISIONS = {
 }
 UNDECIDED_MERGES = ('HM0002', 'HM0003')
 SKIP_ZERO_TYPES = ('skip', 'not_stocked', 'exclude', 'leave_alone', 'no_reorder', 'sell_down')
+# Max's build_minmax.py (2026-12-17) HOLD: a skip whose reason says this is a
+# temporary hold, not a stocking decision. Such a skip never sets 0/0.
+HOLD_RE = re.compile(r'leave \S+.{0,40}alone|\bhold|paused|can wait|until|for now|code question',
+                     re.I)
+MAX_1217 = 'Max 2026-12-17'
+GJ = 'Grand Junction'
+# GJ transfer exceptions (Max 2026-12-17, rule 5): GJ's min/max covers all
+# yards, so on a GJ transfer GJ keeps BisTrack's (SV 893) min/max. Data:
+# hub_items rows at GJ with one of these source_ref values (the Prime Source
+# container screws, HB0005-HB0012), plus the item codes below that have no
+# hub_items row. Revisit after the next all-yards (v3) BisTrack load.
+GJ_BISTRACK_SOURCE_REFS = ('container_items',)
+GJ_BISTRACK_ITEMS = ('WM48',)
+BISTRACK_SOURCE = 'SV893'    # rule id used for a min/max read from BisTrack (SV 893)
+PLANNER_PACK = 'planner_pack'   # rule id used for a shared pack count from planner.html
 _CEIL_ORDER_BY = C._SIMPLE_ORDER_BY + ('bunk',)
 _NOT_BUILT_ORDER_BY = ('jm_truck', 'full_truck_28_pallets', 'truck')
 _ORDER_LEVEL_MINIMUMS = C._TOTAL_MIN_TYPES + ('lowest_ordered',)
 PO_OVER_MAX_TOLERANCE = 1.1   # original/check.py:44 (n + q > max * 1.1 fails)
-CEILING_TILE = 'act'          # hub_items HB0001 category (RULES.md 7.9 second sentence)
 NETWORK_CHECK_NOT_BUILT = (
     'RULES.md 7.10 network check not applied: 13-week sales are not in the loaded data (only '
     "SV 894 12-month sales) and 'weeks of cover' is not defined (stock only or with open POs "
     'and transfers, at which pace), so 8+ weeks of network cover, moving spare stock instead '
     'of buying and pulling from over-max spokes first are not checked; hub order emails from '
     'every item in the category at all five yards are not built')
-NO_PLANNER_MINMAX = ("no approved min/max (active minmax_overrides row); the planner's own "
-                     "min/max is not rebuilt and BisTrack's is not used instead")
-NOT_IN_PLANNER = ("no approved min/max (active minmax_overrides row) and the item is not in "
-                  "planner.html; BisTrack's is not used instead")
 PLANNER_SOURCE = 'planner'   # rule id used for a min/max from planner.html
 PLANNER_SOURCE_TEXT = 'planner.html (RULES.md 1.6: min/max from the planner, not BisTrack)'
 
@@ -212,6 +237,17 @@ def _skips(rules, item, yard, run_date, description, category):
     return sorted(out, key=lambda r: r['rule_id'])
 
 
+def is_temporary_hold(row):
+    """A skip row that is a temporary hold, not a stocking decision (Max
+    2026-12-17, rule 4): skip_type 'hold', a one-time skip_duration, or a
+    reason matching HOLD_RE (Max's build_minmax.py) unless skip_duration is
+    'permanent'. A hold never sets the min/max to 0/0."""
+    dur = row.get('skip_duration') or ''
+    if row.get('skip_type') == 'hold' or dur == 'one_time':
+        return True
+    return dur != 'permanent' and bool(HOLD_RE.search(row.get('reason') or ''))
+
+
 def _planner_figures_text(pf):
     parts = []
     for key, label in (('dwF', 'plan/wk'), ('ss', 'safety'), ('lot', 'lot'), ('Lm', 'lead days')):
@@ -221,7 +257,82 @@ def _planner_figures_text(pf):
     return f" ({', '.join(parts)})" if parts else ''
 
 
-def _planner_minmax(planner, setup, bt, item, yard, kind, out, role):
+def gj_keeps_bistrack(rules, item):
+    """Rule ids / labels that make GJ keep BisTrack's (SV 893) min/max for this
+    item on a GJ transfer (Max 2026-12-17, rule 5): active hub_items rows at
+    GJ with a source_ref in GJ_BISTRACK_SOURCE_REFS that match the item, and
+    GJ_BISTRACK_ITEMS. [] when the item is not an exception."""
+    out = sorted(r['rule_id'] for r in rules.get('hub_items', [])
+                 if R.is_active(r) and r.get('hub_yard') == GJ
+                 and r.get('source_ref') in GJ_BISTRACK_SOURCE_REFS and R.item_matches(r, item))
+    code = str(item).strip().upper()
+    if code in {c.upper() for c in GJ_BISTRACK_ITEMS}:
+        out.append(f'{code} ({MAX_1217})')
+    return out
+
+
+def _bistrack_disagrees(bt, mn, mx):
+    return bt is not None and (R.number(bt.get('min')), R.number(bt.get('max'))) != (mn, mx)
+
+
+def _check_vs_bistrack(setup, bt, mn, mx, label, kind, from_yard, out, role, po_text):
+    """A min/max from an override or the planner against SV 893. Returns False
+    after a stop. On a PO a difference is a flag (po_text names what is used);
+    on a GJ transfer the override / planner wins with a flag (Max 2026-12-17,
+    rule 5); on any other transfer it is the open decision."""
+    gj_xfer = kind == TRANSFER and from_yard == GJ
+    if setup is None and kind == TRANSFER:
+        if gj_xfer:
+            out.flag(f'{role}: SV 893 min/max not loaded; on a Grand Junction transfer {label} '
+                     f'is used whatever BisTrack shows ({MAX_1217})')
+            return True
+        out.stop('needs_data', f'{role}: SV 893 min/max not loaded, so whether BisTrack agrees '
+                 f'with {label} cannot be seen', 'missing_data')
+        return False
+    if not _bistrack_disagrees(bt, mn, mx):
+        return True
+    text = (f"{role}: {label} is {mn}/{mx}, BisTrack (SV 893) shows "
+            f"{bt.get('min')}/{bt.get('max')}")
+    if gj_xfer:
+        out.flag(text + f'; on a Grand Junction transfer {label} wins ({MAX_1217}); '
+                 'BisTrack differs, check it')
+        return True
+    if kind == TRANSFER:
+        out.stop('needs_decision', text + '; which wins on a transfer is not decided',
+                 'transfer_minmax_override_vs_bistrack')
+        return False
+    out.flag(text + po_text)
+    return True
+
+
+def _gj_bistrack_minmax(rules, setup, bt, item, yard, out, role, ids):
+    """GJ's min/max on a GJ transfer for an item whose GJ min/max covers all
+    yards: BisTrack's (SV 893). Returns (min, max, 'SV893') or None after a stop."""
+    why = f"GJ's min/max covers all yards for this item ({', '.join(ids)}; {MAX_1217}, RULES.md 7.5)"
+    if setup is None:
+        out.stop('needs_data', f'{role}: SV 893 min/max not loaded; {why}, so BisTrack\'s is '
+                 'needed', 'missing_data')
+        return None
+    if bt is None:
+        out.stop('needs_data', f'{role}: no SV 893 min/max row for {item} at {yard}; {why}, so '
+                 "BisTrack's is needed", 'missing_data')
+        return None
+    mn, mx = R.number(bt.get('min')), R.number(bt.get('max'))
+    if mn is None or mx is None:
+        out.stop('needs_data', f'{role}: SV 893 min/max for {item} at {yard} is blank; {why}',
+                 'missing_data')
+        return None
+    ov = [r for r in rules.get('minmax_overrides', [])
+          if R.is_active(r) and r['yard'] == yard and r['item'] == item]
+    if len(ov) == 1 and (R.number(ov[0]['min_qty']), R.number(ov[0]['max_qty'])) != (mn, mx):
+        out.flag(f"{role}: {ov[0]['rule_id']} is {ov[0]['min_qty']}/{ov[0]['max_qty']}, BisTrack "
+                 f'(SV 893) shows {mn}/{mx}; BisTrack is used on this GJ transfer ({why})')
+    out.s.figures.setdefault('bistrack_minmax', {})[yard] = [bt.get('min'), bt.get('max')]
+    out.use(BISTRACK_SOURCE, f'{role} min/max {mn}/{mx} from BisTrack (SV 893): {why}')
+    return mn, mx, BISTRACK_SOURCE
+
+
+def _planner_minmax(planner, setup, bt, item, yard, kind, out, role, from_yard=''):
     """No active override: the planner's own min/max (planner.html, RULES.md 1.6)
     when the planner_minmax dataset has the (yard, item). Returns (min, max,
     'planner'), or None after a stop. planner: rows of the dataset (not None)."""
@@ -249,62 +360,52 @@ def _planner_minmax(planner, setup, bt, item, yard, kind, out, role):
     stocked = bool(p.get('stock'))
     mn, mx = (p.get('min'), p.get('max')) if stocked else (0, 0)
     out.s.figures.setdefault('planner_minmax', {})[yard] = [mn, mx]
+    pf = p.get('figures') or {}
+    if pf.get('role'):
+        out.s.figures.setdefault('planner_role', {})[yard] = pf['role']
     if mn is None or mx is None:
         out.stop('needs_data', f'{role}: planner.html gives no number for its min/max (NaN in the '
                  'page: no season index, ABC or lead time)', 'missing_data')
         return None
-    if setup is None and kind == TRANSFER:
-        out.stop('needs_data', f'{role}: SV 893 min/max not loaded, so whether BisTrack agrees '
-                 f'with the planner min/max cannot be seen', 'missing_data')
+    if not _check_vs_bistrack(setup, bt, mn, mx, 'the planner.html min/max', kind, from_yard, out,
+                              role, '; the planner min/max is used (RULES.md 1.6)'):
         return None
-    if bt is not None and (R.number(bt.get('min')), R.number(bt.get('max'))) != (mn, mx):
-        text = (f'{role}: planner.html min/max is {mn}/{mx}, BisTrack (SV 893) shows '
-                f"{bt.get('min')}/{bt.get('max')}")
-        if kind == TRANSFER:
-            out.stop('needs_decision', text + '; which wins on a transfer is not decided',
-                     'transfer_minmax_override_vs_bistrack')
-            return None
-        out.flag(text + '; the planner min/max is used (RULES.md 1.6)')
     if stocked:
         out.use(PLANNER_SOURCE, f'{role} min/max {mn}/{mx} from {PLANNER_SOURCE_TEXT}'
-                + _planner_figures_text(p.get('figures')))
+                + _planner_figures_text(pf))
     else:
         out.use(PLANNER_SOURCE, f'{role}: planner.html shows no min/max (fewer orders than its '
                 f'stocking threshold: order on demand), taken as 0/0 ({PLANNER_SOURCE_TEXT})')
     return mn, mx, PLANNER_SOURCE
 
 
-def _minmax(rules, setup, item, yard, kind, out, role, planner=None):
+def _minmax(rules, setup, item, yard, kind, out, role, planner=None, from_yard=''):
     """(min, max, source) for one yard, or None after a stop. role: text for messages.
-    planner: rows of the optional planner_minmax dataset (None: not given)."""
+    planner: rows of the optional planner_minmax dataset (None: not given).
+    from_yard: the sender on a transfer (GJ transfers follow Max 2026-12-17, rule 5)."""
     rows = [r for r in rules.get('minmax_overrides', [])
             if R.is_active(r) and r['yard'] == yard and r['item'] == item]
     bt = None
     if setup is not None:
         bt = next((r for r in setup if r['yard'] == yard and r['item'] == item), None)
+    if kind == TRANSFER and from_yard == GJ and yard == GJ:
+        ids = gj_keeps_bistrack(rules, item)
+        if ids:
+            return _gj_bistrack_minmax(rules, setup, bt, item, yard, out, role, ids)
     if len(rows) > 1:
         out.stop('needs_decision', f"{role}: two active min/max rows "
                  f"{[r['rule_id'] for r in rows]} (rule 11)")
         return None
     if not rows and planner is not None:
-        return _planner_minmax(planner, setup, bt, item, yard, kind, out, role)
+        return _planner_minmax(planner, setup, bt, item, yard, kind, out, role, from_yard)
     if rows:
         row = rows[0]
         mn, mx = R.number(row['min_qty']), R.number(row['max_qty'])
         if R.pending_text(row):
             out.flag(f"{row['rule_id']} is used but still waits on: {R.pending_text(row)}")
-        if setup is None and kind == TRANSFER:
-            out.stop('needs_data', f'{role}: SV 893 min/max not loaded, so whether BisTrack '
-                     f"agrees with {row['rule_id']} cannot be seen", 'missing_data')
+        if not _check_vs_bistrack(setup, bt, mn, mx, row['rule_id'], kind, from_yard, out, role,
+                                  '; the override is used (RULES.md 1.6, 9.1)'):
             return None
-        if bt is not None and (R.number(bt.get('min')), R.number(bt.get('max'))) != (mn, mx):
-            text = (f"{role}: {row['rule_id']} is {mn}/{mx}, BisTrack (SV 893) shows "
-                    f"{bt.get('min')}/{bt.get('max')}")
-            if kind == TRANSFER:
-                out.stop('needs_decision', text + '; which wins on a transfer is not decided',
-                         'transfer_minmax_override_vs_bistrack')
-                return None
-            out.flag(text + '; the override is used (RULES.md 1.6, 9.1)')
         out.use(row['rule_id'], f'{role} min/max {mn}/{mx} (minmax_overrides; RULES.md 1.6, 9.1)')
         return mn, mx, row['rule_id']
     if bt is not None:
@@ -320,9 +421,12 @@ def _minmax(rules, setup, item, yard, kind, out, role, planner=None):
     return None
 
 
-def _pack_rule(rules, item, yard, kind, from_yard, description, category, out):
+def _pack_rule(rules, item, yard, kind, from_yard, description, category, out, planner_pack=None):
     """The one pack rule that applies, or None (no rule, or after a stop).
-    Returns (order_by, multiple, rule_id, row)."""
+    Returns (order_by, multiple, rule_id, row). planner_pack: (count, unit) from
+    planner.html's shared config/packs for this yard and item (PO lines only),
+    used when no pack_sizes row applies; a pack_sizes row with another
+    multiple is a conflict (rule 11)."""
     rows = []
     for r in rules.get('pack_sizes', []):
         if not C._applies_to_kind(r, kind):
@@ -340,6 +444,11 @@ def _pack_rule(rules, item, yard, kind, from_yard, description, category, out):
             out.flag(f"{r['rule_id']} is {r.get('status')}, not used: {R.pending_text(r) or 'value missing'}")
     active = [r for r in rows if R.is_active(r)]
     if not active:
+        if planner_pack:
+            q, unit = planner_pack
+            out.use(PLANNER_PACK, f'pack of {q:g} ({unit}) set in planner.html for everyone '
+                    f'(config/packs; {MAX_1217})')
+            return (unit, q, PLANNER_PACK, None)
         return None
     specs = {}
     for r in active:
@@ -366,6 +475,10 @@ def _pack_rule(rules, item, yard, kind, from_yard, description, category, out):
         return None
     (ob, m), rs = next(iter(specs.items()))
     rid = rs[0]['rule_id']
+    if planner_pack and m and planner_pack[0] != m:
+        out.stop('needs_decision', f'pack rules disagree: {rid} {ob} {m}; planner.html shared pack '
+                 f'(config/packs) {planner_pack[0]:g} (rule 11)', 'pack_rules_disagree')
+        return None
     if ob in _NOT_BUILT_ORDER_BY:
         out.stop('not_built', f'{rid}: {ob}; the quantity is set when the truck is built across '
                  f'lines, not per item')
@@ -426,9 +539,9 @@ def suggest(request, data, rules):
     request: {'item', 'yard' (where stock lands), 'kind': 'po' | 'transfer',
       'from_yard' (transfers), 'run_date' (ISO), optional 'sheet_type',
       'vendor_rule' (vendor_minimums.rule_id), 'description', 'category',
-      optional 'spoke_needs' (hub POs: [{'yard', 'qty' (None: no number),
-      'status', 'why', 'no_minmax'}], one per spoke; see spoke_need()) and
-      'spoke_note' (why the spokes are not added, e.g. a rule conflict)}.
+      optional 'hub_spokes' (a PO at a hub: the yards that get the item
+      from it; the hub orders back to its own max after transfers out, Max
+      2026-12-17 rule 3)}.
     data: datasets in planner/sheet.py DATASETS shapes; a dataset that is
       missing is absent or None (an empty customer_po_lines list means none).
     rules: {table: rows}, e.g. planner.sheet.load_rules()."""
@@ -443,41 +556,48 @@ def suggest(request, data, rules):
     setup = data.get('setup')
     f = s.figures
 
-    # 1. Skips and holds at the yard where the stock lands.
-    # A skip and a 0/0 override agree (order nothing); only a non-zero max conflicts.
+    # 1. Skips and holds at the yard where the stock lands (Max 2026-12-17, rule 4).
+    # A permanent skip gives 0 and wins over a min/max override; a temporary
+    # hold gives no number and leaves the min/max as it is (never 0/0).
     has_override = any(R.is_active(r) and r['yard'] == yard and r['item'] == item
                        and R.number(r['max_qty']) for r in rules.get('minmax_overrides', []))
+    holds, zero = [], None
     for row in _skips(rules, item, yard, run_date, description, category):
-        rid, dur, stype = row['rule_id'], row.get('skip_duration') or '', row.get('skip_type')
-        if dur == 'one_time':
-            until = row.get('expires_on') or ''
-            out.stop('hold', f"{rid}: {stype} until {until or 'no date (flagged)'}; nothing "
-                     f'suggested until then (rules/README.md)')
-            if R.pending_text(row):
-                out.flag(f'{rid} waits on: {R.pending_text(row)}')
-            continue
-        if dur == '' and has_override:
-            out.stop('needs_decision', f'{rid} ({stype}, no skip_duration) and an active non-zero '
-                     f'min/max override both cover {item} at {yard}', 'skip_vs_override')
-            continue
-        if stype in SKIP_ZERO_TYPES:
-            out.use(rid, f'{stype}{" (" + dur + ")" if dur else ""} at {yard}: nothing to order')
-            return out.finish(0, 'zero')
-        out.flag(f'{rid}: skip type {stype!r} has no quantity rule here')
+        if is_temporary_hold(row):
+            holds.append(row)
+        elif row.get('skip_type') in SKIP_ZERO_TYPES:
+            zero = zero or row
+        else:
+            out.flag(f"{row['rule_id']}: skip type {row.get('skip_type')!r} has no quantity rule here")
+    if zero is not None:
+        rid, dur, stype = zero['rule_id'], zero.get('skip_duration') or '', zero.get('skip_type')
+        if has_override:
+            out.flag(f'{rid} ({stype}) wins over the active min/max override at {yard}: a '
+                     f'permanent skip is 0/0, nothing to order ({MAX_1217})')
+        for h in holds:
+            out.flag(f"{h['rule_id']} (temporary hold) also covers {item} at {yard}; the "
+                     f'permanent skip {rid} wins')
+        out.use(rid, f'{stype}{" (" + dur + ")" if dur else ""} at {yard}: nothing to order')
+        return out.finish(0, 'zero')
+    for row in holds:
+        rid, stype = row['rule_id'], row.get('skip_type')
+        until = row.get('expires_on') or ''
+        out.stop('hold', f"{rid}: {stype} until {until or 'no date (flagged)'}; temporary hold, "
+                 f'nothing suggested until then and the min/max is not set to 0/0 '
+                 f'(rules/README.md; {MAX_1217})')
+        if R.pending_text(row):
+            out.flag(f'{rid} waits on: {R.pending_text(row)}')
     if out.no_number:
         return out.finish()
 
     # 2. Min/max where the stock lands (and at the sender for transfers).
     planner = data.get('planner_minmax')
-    mm = _minmax(rules, setup, item, yard, kind, out, yard, planner)
+    mm = _minmax(rules, setup, item, yard, kind, out, yard, planner, from_yard)
     if mm:
         f['min'], f['max'], f['minmax_rule'] = mm
-    spokes = request.get('spoke_needs') if kind == PO else None
-    if spokes is not None and not mm:
-        no_mm = NOT_IN_PLANNER if yard in (f.get('not_in_planner') or []) else NO_PLANNER_MINMAX
-        why = (f'{yard} has {no_mm}' if 'minmax_source_no_override' in s.decisions
-               or 'missing_data' in s.decisions else f'{yard} has no usable min/max here')
-        out.flag(f"hub order: the spokes' shortfalls are not added: {why} (RULES.md 7.9)")
+    spokes = request.get('hub_spokes') if kind == PO else None
+    hub_row = kind == PO and (spokes is not None
+                              or (f.get('planner_role') or {}).get(yard) == 'hub')
 
     # 3. Position at the receiving yard.
     stock = data.get('stock')
@@ -513,6 +633,9 @@ def suggest(request, data, rules):
     else:
         f['transfers_in'] = sum(t.get('qty') or 0 for t in transfers
                                 if t['item'] == item and t.get('to') == yard)
+        if hub_row:
+            f['transfers_out'] = sum(t.get('qty') or 0 for t in transfers
+                                     if t['item'] == item and t.get('from') == yard)
     if data.get('open_sos') is None:
         out.flag('open sales orders (SV 847) not loaded; job demand not seen (RULES.md 3.3)')
     else:
@@ -549,7 +672,14 @@ def suggest(request, data, rules):
             if not out.no_number:
                 out.use('', f'{yard} sold no {item} in 12 months: no transfer (RULES.md 3.8)')
                 return out.finish(0, 'zero')
-        smm = _minmax(rules, setup, item, from_yard, kind, out, f'sender {from_yard}', planner)
+        if (from_yard == GJ and gj_keeps_bistrack(rules, item) and not out.no_number and mm
+                and 'position' in f and (f['max'] == 0 or f['position'] > f['min'])):
+            # The answer is 0 whatever GJ's min/max is, so BisTrack's (rule 5) is not needed.
+            out.use('', f"position {f['position']} is above min {f['min']}: no transfer needed "
+                        '(RULES.md 3.8); GJ\'s BisTrack min/max is not needed for this line')
+            return out.finish(0, 'zero')
+        smm = _minmax(rules, setup, item, from_yard, kind, out, f'sender {from_yard}', planner,
+                      from_yard)
         srow = next((r for r in (stock or []) if r['yard'] == from_yard and r['item'] == item), None)
         if stock is not None and srow is None:
             out.stop('needs_data', f'no stock row for {item} at sender {from_yard}', 'missing_data')
@@ -561,48 +691,37 @@ def suggest(request, data, rules):
     if out.no_number:
         return out.finish()
 
-    # 6. Need: at or below min, order up to max.
+    # 6. Need: at or below min, order up to max. A hub row (Max 2026-12-17,
+    # rule 3): back to the hub's own max after the open transfers out; the
+    # spokes' shortfalls are not added on top.
     mn, mx, pos_ = f['min'], f['max'], f['position']
-    base, added = pos_, {}
-    if spokes is not None:
-        added = _spoke_shortfalls(spokes, yard, out)
+    base = pos_
+    if hub_row:
+        t_out = f.get('transfers_out') or 0
+        base = pos_ - t_out
+        f['position_after_transfers'] = base
+        spoke_txt = f" (spokes: {', '.join(sorted(spokes))})" if spokes else ''
+        out.use('', f'hub row: {yard} orders back to its own max after transfers out: position '
+                    f'{pos_:g} - open transfers out {t_out:g} = {base:g}; the spokes\' shortfalls '
+                    f'are not added on top{spoke_txt} ({MAX_1217})')
     if mx == 0:
-        if pos_ < 0:
-            out.flag(f'{yard} has {pos_} (more allocated than on hand) on a 0/0 item; order on '
+        if base < 0:
+            out.flag(f'{yard} has {base} (more allocated than on hand) on a 0/0 item; order on '
                      f'demand is a person\'s call')
-        if added:
-            out.flag(f'spokes short {added} but {yard} is 0/0 (order on demand): not added; a '
-                     f"person's call")
         out.use(f['minmax_rule'], 'min/max 0/0: order on demand, nothing suggested (RULES.md 10.6)')
         return out.finish(0, 'zero')
-    if added:
-        t = sum(added.values())
-        base = pos_ - t
-        f['spoke_shortfalls'], f['spoke_total'], f['position_after_transfers'] = added, t, base
-        yards_txt = ', '.join(f'{y} {q:g}' for y, q in sorted(added.items()))
-        if base > mn:
-            out.use('', f'transfers of {t:g} to spokes ({yards_txt}) leave {yard} at {base:g}, above '
-                        f'min {mn}: the hub covers them from stock, no order (RULES.md 7.9)')
-            return out.finish(0, 'zero')
-        act = CEILING_TILE in {c.strip().lower() for c in category.split(';')}
-        out.use('', f'transfers of {t:g} to spokes ({yards_txt}) take {yard} from {pos_:g} to '
-                    f'{base:g}, at or below min {mn}: order the transfers plus enough to get back to '
-                    f'max {mx}, {mx - base:g} (RULES.md 7.9'
-                    + ('; ceiling tile hub POs include the yards\' shortfalls' if act else '') + ')')
-        out.flag(f'hub order includes {t:g} for the spokes ({yards_txt}); the rest brings {yard} '
-                 f'back to max (RULES.md 7.9)')
     if base > mn:
-        out.use('', f'position {pos_} is above min {mn}: no need (RULES.md 3.8)')
+        out.use('', f'position {base} is above min {mn}: no need (RULES.md 3.8)')
         return out.finish(0, 'zero')
     raw = mx - base
     f['raw'] = raw
-    if not added:
-        out.use('', f'at or below min {mn}: order up to max {mx}, {raw} (original/gen.py:239-240)')
+    out.use('', f'at or below min {mn}: order up to max {mx}, {raw} (original/gen.py:239-240)')
     if raw <= 0:
         return out.finish(0, 'zero')
 
     # 7. Whole packs.
-    pack = _pack_rule(rules, item, yard, kind, from_yard, description, category, out)
+    pack = _pack_rule(rules, item, yard, kind, from_yard, description, category, out,
+                      _planner_pack(planner, item, yard) if kind == PO else None)
     if out.no_number:
         return out.finish()
     q, exact_rule = raw, False
@@ -663,7 +782,7 @@ def suggest(request, data, rules):
     elif kind == PO and not vr:
         out.flag('no vendor_rule on the line; vendor minimum not applied')
 
-    # 9. Ending over max (a hub order: after the spokes' transfers go out).
+    # 9. Ending over max (a hub row: after the open transfers out).
     end = base + q
     f['ends_at'] = end
     if end > mx:
@@ -711,7 +830,7 @@ def suggest(request, data, rules):
 
     # 11. Transfers: only the sender's spare, in whole packs.
     if kind == TRANSFER:
-        f['need'] = q   # before the sender's spare: what a hub order covers (RULES.md 7.9)
+        f['need'] = q   # the whole-pack need before the sender's spare caps it
         give = spare if not m else _floor_to(spare, m)
         if give < q:
             out.use('', f'sender {from_yard} has {spare} spare above its min (RULES.md 3.8); '
@@ -721,45 +840,22 @@ def suggest(request, data, rules):
                 out.flag(f'{yard} stays at or below min after this transfer')
 
     # 12. Sheet-level notes.
-    if kind == PO and request.get('spoke_note'):
-        out.flag(request['spoke_note'])
-    elif kind == PO and spokes is not None:
+    if hub_row:
         out.flag(NETWORK_CHECK_NOT_BUILT)
     elif request.get('sheet_type') == 'hub' and kind == PO:
-        out.flag("hub order: the spokes' shortfalls are not added (no spokes given; RULES.md 7.9, "
-                 "7.10 not built)")
+        out.flag('hub order: no spoke yards given; ordered back to its own max (RULES.md 7.10 '
+                 'not built)')
     f['final'] = q
     return out.finish(q)
 
 
-def spoke_need(s, yard):
-    """One spoke's need from its own Suggestion dict (as_dict()) under these
-    rules, for request['spoke_needs']. A transfer: the whole-pack need before
-    the hub's spare caps it (figures['need']); a PO that rides the hub order:
-    its suggested quantity; 0 when the rules give 0 (above min, 0/0, skip, no
-    12-month sales). No number: qty None, with the reason."""
-    f = s.get('figures') or {}
-    out = {'yard': yard, 'status': s.get('status'), 'qty': None, 'why': '',
-           'no_minmax': 'minmax_source_no_override' in (s.get('decisions') or []),
-           'not_in_planner': yard in (f.get('not_in_planner') or [])}
-    if s.get('qty') is None:
-        out['why'] = '; '.join(s.get('open') or []) or s.get('status') or 'no number'
-        return out
-    out['qty'] = f.get('need', s['qty']) if s.get('kind') == TRANSFER else s['qty']
-    return out
-
-
-def _spoke_shortfalls(spokes, hub, out):
-    """{yard: qty > 0} from request['spoke_needs']; spokes with no number are flagged."""
-    added = {}
-    for sp in sorted(spokes, key=lambda x: x['yard']):
-        q = sp.get('qty')
-        if q is None:
-            why = ((NOT_IN_PLANNER if sp.get('not_in_planner') else NO_PLANNER_MINMAX)
-                   if sp.get('no_minmax') else (sp.get('why') or 'no number'))
-            out.flag(f"{sp['yard']} shortfall not added to the {hub} order: no number under the "
-                     f"existing rules ({sp.get('status') or 'no number'}: {why}); nothing guessed "
-                     f'(RULES.md 7.9)')
-        elif q > 0:
-            added[sp['yard']] = q
-    return added
+def _planner_pack(planner, item, yard):
+    """(count, unit) of the shared pack count set in planner.html (config/packs)
+    for this yard and item, or None. Read from the planner_minmax row's figures."""
+    key = str(item).strip().upper()
+    for r in planner or []:
+        if r.get('yard') == yard and str(r.get('item') or '').strip().upper() == key:
+            q = (r.get('figures') or {}).get('pack_set')
+            if isinstance(q, (int, float)) and not isinstance(q, bool) and q > 0:
+                return q, (r.get('figures') or {}).get('pack_unit') or 'pack'
+    return None

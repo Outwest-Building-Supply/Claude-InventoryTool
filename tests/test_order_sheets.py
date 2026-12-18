@@ -269,14 +269,14 @@ class TestGroupingAndTotals(unittest.TestCase):
             ('Aaliyah', 'DX24', EA): 'rounding up',
             ('Max', '362S162-43-16', GJ): 'sender Montrose: no active min/max override',
             ('Alex', 'D100', MO): 'no stock row',
-            (O.UNROUTED, 'DVTF', GJ): 'no item details',
         }
         for (key, item, yard), text in cases.items():
             ln = check_line(sheet(res, key), item, yard)
             self.assertIn(text, ' '.join(ln.check_reasons), (key, item))
             self.assertIsNone(ln.line_amount)
-        dvtf = check_line(sheet(res, O.UNROUTED), 'DVTF', GJ)
-        self.assertIn('skip_vs_override', dvtf.suggestion['decisions'])
+        # GJ DVTF: SK0238 is a hold since 2026-12-17 (Max, rule 4): not on a sheet, counted.
+        self.assertFalse([ln for bs in res.sheets for ln in bs.lines() if ln.item == 'DVTF'])
+        self.assertGreaterEqual(res.counts.get(O.HOLD_COUNT, 0), 1)
 
     def test_no_override_shows_no_minmax_and_no_number(self):
         ln = check_line(sheet(result(), 'Lupita'), '3M90', GW)

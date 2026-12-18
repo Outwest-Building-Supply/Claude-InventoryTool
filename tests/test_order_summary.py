@@ -126,16 +126,12 @@ class TestNumbers(unittest.TestCase):
                   'active non-zero min/max override both cover X at Y; other open item')
         self.assertEqual(OS.plain_reason(joined), joined)
 
-    def test_dvtf_skip_vs_override_reason_is_plain(self):
-        rows = [r for r in table_rows(page(), 'Check before ordering') if r[0].startswith('DVTF')]
-        self.assertEqual(len(rows), 1)
-        why = rows[0][2]
-        self.assertIn('No item details, so no buyer could be chosen.', why)
-        self.assertIn('Skip rule SK0238 has no skip duration', why)
-        self.assertIn('active min/max override that is not zero', why)
-        self.assertIn('someone has to decide which rule applies', why)
-        for raw in ('needs_decision', 'needs_data', 'skip_duration', 'no suggested quantity ('):
-            self.assertNotIn(raw, why)
+    def test_dvtf_hold_is_not_a_check_line(self):
+        """GJ DVTF: SK0238 is a hold since 2026-12-17 (Max, rule 4), not a skip that
+        conflicts with its override; it is counted off the sheets in plain words."""
+        text = page()
+        self.assertFalse([r for r in table_rows(text, 'Check before ordering') if r[0].startswith('DVTF')])
+        self.assertIn(OS.NOT_ON_SHEET[O.HOLD_COUNT], text)
 
     def test_no_internal_labels_in_check_reasons(self):
         for row in table_rows(page(), 'Check before ordering'):

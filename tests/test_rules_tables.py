@@ -42,8 +42,9 @@ STATUSES = {'active', 'open_question', 'pending', 'retired'}
 WITH_Q = {'open_question', 'pending'}
 LATEST_DATE = dt.date(2026, 12, 15)   # Max's answers (12/14) and his follow-up reply (12/15)
 # 2026-12-14: the answers to the 22 questions. 2026-12-15: Max's follow-up reply; each of its answers
-# cites the original question it follows up.
-DECISION_RX = r'^Max 2026-12-1[45] Q\d+$'
+# cites the original question it follows up. 2026-12-17: Max's rules of that day (SK0238 re-tagged
+# to a hold, rule 4), citing the question it follows up (Q18).
+DECISION_RX = r'^Max 2026-12-1[457] Q\d+$'
 ANSWER_SOURCE = 'docs/questions-for-max.md'   # rows created from an answer cite the question
 NEVER_OUT = {'2310', 'DGLW26', 'DGLW424', 'DX24', 'DX422', 'DX216', 'M7'}
 REQUIRED_TABLES = {'vendor_minimums', 'pack_sizes', 'never_out', 'hub_items', 'email_routing', 'rule_inventory'}

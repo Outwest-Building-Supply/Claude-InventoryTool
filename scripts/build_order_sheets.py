@@ -2,7 +2,7 @@
 """Build the weekly buyer order sheets from a local JSON input into a folder.
 
 usage: python3 scripts/build_order_sheets.py INPUT.json --out DIR [--run-date YYYY-MM-DD]
-       [--no-bistrack-review] [--planner-html PATH]
+       [--no-bistrack-review] [--planner-html PATH [--planner-packs PACKS.json]]
 
 INPUT.json is one of two shapes (both already on disk; this script makes no
 network, Supabase or BisTrack call):
@@ -30,8 +30,12 @@ as not loaded (today's behaviour). 908: its Customer PO = Y lines become the cus
 (error 4); without usable 908 rows the list stays "not given", as before. 907: product group
 fields (product_group, group_l1..l3, product_type, special_zz, product_deleted, ...) are filled
 after the 894 and planner.html fills (explicit input > 894 > planner.html > 907); the routing
-'category' and 'hub_group' are never filled from 907 (no documented exact map). One counts-only
-line each; no codes, POs, names or quantities.
+'category' and 'hub_group' are never filled by that step. Then the SV 907 fallback routing
+(planner/sheet.py fill_categories_from_sv907): an item still with no category gets the
+category of its 907 Product Group only when every routed item in that group has the same
+category (and hub_group); split and unknown groups stay on the Unrouted review file.
+planner.html and explicit input stay the primary routing. One counts-only line each; no codes,
+POs, names or quantities.
 
 --planner-html PATH (optional): Max's planner page (planner.html), outside this repository.
 It is despiked (original/despike.py logic) and the planner's own min/max is computed
@@ -41,6 +45,12 @@ item 'category' / 'hub_group' / 'abc_by_yard' / 'unit_cost_by_yard' (the page's 
 missing, zero or conflicting cost stays blank and is counted) are filled from it (explicit input and SV 894
 fills stay as they are; yards that disagree leave the field blank). One counts-only line is
 printed; no item code, number per item, name or dollar amount.
+
+--planner-packs PACKS.json (optional, with --planner-html): the page's shared Firestore
+document config/packs ({"rows": {"<yard>|<CODE>": {"q": n}}}), exported to a file outside this
+repository. A pack set there replaces the pack count for everyone (Max 2026-12-17), so it feeds
+the planner min/max (planner/planner_minmax.py) and the PO pack where no pack_sizes row applies.
+Empty by default. Lead-time and safety-stock overrides are per-browser settings and stay ignored.
 
 Writes one .xlsx per sheet (buyers, hub, colorists, unrouted review) into DIR and prints
 one line per file (counts only). Also writes order_summary_<run_date>.html into DIR: one
@@ -70,9 +80,9 @@ def inside_repo(path):
 
 
 def category_counts(items, planner_g=None):
-    """Counts only: routing category vs SV 907 product group per item code.
-    No map from 907 to the routing category is used (none is documented), so
-    'only_907' items keep no category (still Unrouted). planner_g: optional
+    """Counts only: routing category vs SV 907 product group per item code,
+    after the pure-group fallback (planner/sheet.py fill_categories_from_sv907),
+    so 'only_907' items are those still with no category (Unrouted). planner_g: optional
     {CODE: set of planner.html product groups 'g'}; then 907's product group is
     compared with it as a vocabulary check (not used for anything)."""
     out = {'with_category': 0, 'with_907_group': 0, 'both': 0,
@@ -115,6 +125,9 @@ def main(argv=None):
     ap.add_argument('--planner-html', default=None,
                     help="Max's planner page (outside the repository): use its min/max and item "
                          'categories for items with no override')
+    ap.add_argument('--planner-packs', default=None,
+                    help="the planner's shared config/packs document as JSON (outside the "
+                         'repository); needs --planner-html')
     args = ap.parse_args(argv)
 
     if inside_repo(args.out):
@@ -124,6 +137,13 @@ def main(argv=None):
     if args.planner_html and inside_repo(args.planner_html):
         print('refusing to read planner.html from inside the repository (Outwest data does not go '
               'into git); keep it outside and pass that path', file=sys.stderr)
+        return 2
+    if args.planner_packs and not args.planner_html:
+        print('--planner-packs needs --planner-html', file=sys.stderr)
+        return 2
+    if args.planner_packs and inside_repo(args.planner_packs):
+        print('refusing to read the planner packs file from inside the repository; keep it '
+              'outside and pass that path', file=sys.stderr)
         return 2
     with open(args.input) as f:
         data = json.load(f)
@@ -149,10 +169,15 @@ def main(argv=None):
         print('SV 894 item details: ' + ', '.join(f'{k}={v}' for k, v in counts.items()))
     prows_g = None
     if args.planner_html:
+        pack_report = {}
         try:
             page = PM.load_planner_page(args.planner_html)
             report = PM.despike(page.data)
-            prows = PM.compute(page)
+            packs = None
+            if args.planner_packs:
+                with open(args.planner_packs) as f:
+                    packs = PM.parse_packs(json.load(f), pack_report)
+            prows = PM.compute(page, packs=packs, report=pack_report)
         except PM.PlannerPageError as e:
             print(f'planner.html not used: {e}. Nothing written.', file=sys.stderr)
             return 2
@@ -177,6 +202,10 @@ def main(argv=None):
               f"unit_cost_filled={icounts['cost_filled']} unit_cost_missing={icounts['cost_missing']} "
               f"unit_cost_conflicts={icounts['cost_conflict']} "
               f"unit_cost_hub_borrowed={icounts['cost_hub_borrowed']}")
+        if args.planner_packs:
+            print('planner packs (config/packs): ' + ', '.join(
+                f'{k}={pack_report.get(k, 0)}' for k in
+                ('packs_given', 'packs_ignored', 'pack_rows_changed', 'packs_unmatched')))
     if 'supabase' in data:
         sb = data['supabase'] or {}
         staging = {int(k): v for k, v in (sb.get('staging') or {}).items()}
@@ -188,6 +217,8 @@ def main(argv=None):
                 f'{k}={v}' for k, v in c907.items()
                 if not (k.startswith(('filled_', 'conflict_')) and not v)) +
                 f', notes={len(notes907)}')
+            items, cfb = S.fill_categories_from_sv907(items)
+            print('SV 907 category fallback: ' + ', '.join(f'{k}={v}' for k, v in cfb.items()))
             print('categories: ' + ', '.join(f'{k}={v}' for k, v in
                                              category_counts(items, prows_g).items()))
     result = O.build_order_sheets(inputs, items, run_date,

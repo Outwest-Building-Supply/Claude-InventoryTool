@@ -439,8 +439,12 @@ class TestCli(unittest.TestCase):
         self.assertIn('matched_846=1, unmatched_846=0', out)
         self.assertIn('SV 907 product groups: rows=3, codes=3, duplicate_codes=0, missing_headers=0, '
                       'with_product_group=3, special_zz=1, product_deleted=1', out)
-        self.assertIn('categories: with_category=2, with_907_group=3, both=2, '
-                      'only_907_no_category_left_blank=1, category_no_907_group=0', out)
+        # The 907-only item's group is pure (both routed items are jt): routed by the fallback.
+        self.assertIn('SV 907 category fallback: known_items_with_group=2, groups_pure=1, '
+                      'groups_split=0, uncategorized_with_group=1, routed_pure_group=1, '
+                      'left_split_group=0, left_unknown_group=0', out)
+        self.assertIn('categories: with_category=3, with_907_group=3, both=3, '
+                      'only_907_no_category_left_blank=0, category_no_907_group=0', out)
         for text in ('TST', '9001', 'Test Group', 'Test Customer', 'REF-T', 'TEST SUPPLY'):
             self.assertNotIn(text, out)
         self.assertTrue(any(n.endswith('.xlsx') for n in files))

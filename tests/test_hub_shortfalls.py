@@ -1,11 +1,16 @@
-"""Hub POs add the spokes' shortfalls (RULES.md 7.9; 7.10 flagged, not applied).
+"""Hub rows order back to their own max after transfers out (Max 2026-12-17, rule 3).
+
+Max's rule: on hub rows, do NOT add the spokes' shortfalls on top. The hub
+orders max - (free stock + open POs after the customer PO exclusion +
+transfers in - open transfers out), where transfers out are the open SV 837
+transfers leaving the hub. RULES.md 7.10 (the network check) stays flagged.
 
 Made-up data only: invented item codes (TGRID1, TACT1) routed by the real
 hub_items category rows (HB0002 USG grid, HB0001 ACT), one real STI code
 (ES120BR, HB0036 rides the Glenwood order) and one real container code
 (CS114, HB0005) so the rules tables apply. Every min/max used here is a
 made-up override added to a copy of the rules (real rows for these items are
-set aside first); every quantity is invented. No network.
+set aside first); every quantity and transfer number is invented. No network.
 
 Run: python3 -m unittest discover -s tests -p "test_*.py"
 """
@@ -35,7 +40,7 @@ ITEMS = {
               'hub_group': 'ACT', 'unit_cost': 40},
     'ES120BR': {'description': 'test firestop', 'vendor': 'TEST FIRESTOP VENDOR', 'category': 'seal',
                 'unit_cost': 12},
-    'CS114': {'description': 'test screw box', 'vendor': 'PRIME SOURCE', 'category': 'fast',
+    'CS114': {'description': 'test screw box', 'vendor': 'TEST SCREW VENDOR', 'category': 'fast',
               'unit_cost': 30},
 }
 
@@ -77,7 +82,8 @@ def rules():
     return r
 
 
-def datasets():
+def datasets(transfers_out=()):
+    """transfers_out: [(item, from yard, to yard, qty)] made-up open SV 837 transfers."""
     stock = [{'yard': y, 'item': it, 'on_hand': q, 'allocated': 0}
              for (y, it), q in sorted(ON_HAND.items())]
     setup = [{'yard': y, 'item': it, 'stocked': 'Y', 'min': mn, 'max': mx}
@@ -86,18 +92,20 @@ def datasets():
     setup += [{'yard': GW, 'item': 'TACT1', 'stocked': 'Y', 'min': 10, 'max': 30},
               {'yard': DU, 'item': 'TACT1', 'stocked': 'Y', 'min': 5, 'max': 15}]
     sales = [{'yard': y, 'item': it, 'sold_12m': 520} for (y, it) in sorted(ON_HAND)]
+    xfers = [{'transfer': 'X-T1', 'item': 'TOTHER', 'from': GJ, 'to': DU, 'qty': 1}]
+    xfers += [{'transfer': f'X-T{n + 2}', 'item': it, 'from': f, 'to': to, 'qty': q}
+              for n, (it, f, to, q) in enumerate(transfers_out)]
     # One unrelated row each, so the views read as loaded (empty means not loaded).
     return {'stock': stock, 'setup': setup, 'sales_12m': sales,
             'open_pos': [{'po': 'P-T1', 'yard': DU, 'item': 'TOTHER', 'qty': 1}],
-            'open_sos': [],
-            'open_transfers': [{'transfer': 'X-T1', 'item': 'TOTHER', 'from': GJ, 'to': DU, 'qty': 1}],
+            'open_sos': [], 'open_transfers': xfers,
             'receipt_costs': [], 'customer_po_lines': []}
 
 
-def build(rules_=None, **kw):
-    data = {'source': 'fixture hub shortfalls', 'datasets': datasets()}
+def build(rules_=None, transfers_out=()):
+    data = {'source': 'fixture hub rows', 'datasets': datasets(transfers_out)}
     return O.build_order_sheets(S.inputs_from_fixture(data), ITEMS, RUN,
-                                rules_ if rules_ is not None else rules(), **kw)
+                                rules_ if rules_ is not None else rules())
 
 
 def line(res, yard, item, from_yard=''):
@@ -110,157 +118,162 @@ def all_lines(res):
             for bs in res.sheets for ln in bs.lines()}
 
 
-class TestHubCoversItsYards(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.res = build()
-        cls.off = build(add_spoke_shortfalls=False)
+def hub_po(item, yard=GJ, on_hand=None, transfers=(), spokes=(EA, MO), category='grid'):
+    d = datasets(transfers)
+    if on_hand is not None:
+        d['stock'] = [dict(r, on_hand=on_hand) if (r['yard'], r['item']) == (yard, item) else r
+                      for r in d['stock']]
+    return G.suggest({'item': item, 'yard': yard, 'kind': 'po', 'run_date': RUN, 'category': category,
+                      'hub_spokes': list(spokes)}, d, rules())
 
-    def test_transfer_takes_hub_to_min_orders_transfer_plus_back_to_max(self):
-        """GJ grid at 120 (above min 100) would not order alone. Eagle needs 35
-        (5 -> max 40) and Montrose 30 (0 -> max 30): GJ drops to 55, at or
-        below min, so GJ orders 65 + (200 - 120) = 145 and names the yards."""
-        self.assertFalse(any(ln.item == 'TGRID1' and ln.yard == GJ
-                             for ln in all_lines(self.off).values()))
-        ln = line(self.res, GJ, 'TGRID1')
-        f = ln.suggestion['figures']
-        self.assertEqual(ln.suggested, 145)
-        self.assertEqual(f['spoke_shortfalls'], {EA: 35, MO: 30})
-        self.assertEqual(f['position_after_transfers'], 55)
-        self.assertEqual(f['ends_at'], 200)
-        self.assertIn('incl. 35 for Eagle, 30 for Montrose (RULES.md 7.9)', ln.route.notes)
-        self.assertTrue(any('includes 65 for the spokes (Eagle 35, Montrose 30)' in x
-                            for x in ln.suggestion['flags']))
 
-    def test_spoke_need_is_before_the_hub_spare(self):
-        """The Eagle transfer itself is still capped by GJ's spare (120 - 100 = 20);
-        the hub order covers the whole need (35)."""
-        ln = line(self.res, EA, 'TGRID1', GJ)
-        self.assertEqual(ln.suggested, 20)
-        self.assertEqual(ln.suggestion['figures']['need'], 35)
+class TestHubFormula(unittest.TestCase):
+    """max - (free + open POs + transfers in - transfers out), spokes never added."""
 
-    def test_hub_covers_from_stock_when_it_stays_above_min(self):
-        r = rules()
-        for row in r['minmax_overrides']:
-            if row['item'] == 'TGRID1' and row['yard'] == GJ:
-                row['min_qty'] = '50'
-        res = build(r)
-        self.assertFalse(any(ln.item == 'TGRID1' and ln.yard == GJ
+    def test_above_min_and_no_transfers_out_orders_nothing(self):
+        """GJ grid at 120 (min 100): Eagle and Montrose are short, but their
+        shortfalls are not added on top, so GJ orders nothing."""
+        res = build()
+        self.assertFalse(any(ln.item == 'TGRID1' and ln.yard == GJ and not ln.route.from_yard
                              for ln in all_lines(res).values()))
+        s = hub_po('TGRID1')
+        self.assertEqual((s.qty, s.status), (0, 'zero'))
+        self.assertEqual(s.figures['transfers_out'], 0)
+        self.assertEqual(s.figures['position_after_transfers'], 120)
+        self.assertNotIn('spoke_shortfalls', s.figures)
 
-    def test_ceiling_tile_hub_po_includes_spoke_shortfalls(self):
-        """GJ ACT at 80 (min 100, max 200): the hub's own need is 120; Eagle is
-        short 40, so the PO is 160, not only the hub's max."""
-        off = line(self.off, GJ, 'TACT1')
-        self.assertEqual(off.suggested, 120)
-        ln = line(self.res, GJ, 'TACT1')
-        self.assertEqual(ln.suggested, 160)
-        self.assertEqual(ln.suggestion['figures']['spoke_shortfalls'], {EA: 40})
-        self.assertTrue(any("ceiling tile hub POs include the yards' shortfalls" in x
+    def test_transfers_out_take_hub_to_min_order_back_to_own_max(self):
+        """Open transfers of 25 to Eagle and 10 to Montrose leave GJ at
+        120 - 35 = 85, at or below min 100: order 200 - 85 = 115."""
+        res = build(transfers_out=[('TGRID1', GJ, EA, 25), ('TGRID1', GJ, MO, 10)])
+        ln = line(res, GJ, 'TGRID1')
+        f = ln.suggestion['figures']
+        self.assertEqual(ln.suggested, 115)
+        self.assertEqual((f['position'], f['transfers_out'], f['position_after_transfers']),
+                         (120, 35, 85))
+        self.assertEqual(f['ends_at'], 200)
+        self.assertNotIn('spoke_shortfalls', f)
+        self.assertIn('hub row: 35 on open transfers out taken off; back to its own max, spokes '
+                      'not added (Max 2026-12-17)', ln.route.notes)
+        self.assertTrue(any('spokes\' shortfalls are not added on top' in x and 'Max 2026-12-17' in x
                             for x in ln.suggestion['reasons']))
-        self.assertIn('incl. 40 for Eagle (RULES.md 7.9)', ln.route.notes)
 
-    def test_rides_hub_order_added_to_the_hub_po(self):
+    def test_formula_uses_free_stock_open_pos_and_transfers_in(self):
+        """Free stock (on hand - allocated) + open POs + transfers in - transfers out."""
+        d = datasets([('TGRID1', GJ, EA, 40), ('TGRID1', MO, GJ, 5)])
+        d['stock'] = [dict(r, allocated=30) if (r['yard'], r['item']) == (GJ, 'TGRID1') else r
+                      for r in d['stock']]
+        d['open_pos'].append({'po': 'P-T2', 'yard': GJ, 'item': 'TGRID1', 'qty': 20})
+        s = G.suggest({'item': 'TGRID1', 'yard': GJ, 'kind': 'po', 'run_date': RUN,
+                       'category': 'grid', 'hub_spokes': [EA, MO]}, d, rules())
+        # free 90 + open POs 20 + transfers in 5 = 115; minus 40 out = 75; 200 - 75 = 125
+        self.assertEqual((s.figures['free'], s.figures['on_order'], s.figures['transfers_in']),
+                         (90, 20, 5))
+        self.assertEqual(s.figures['position_after_transfers'], 75)
+        self.assertEqual(s.qty, 125)
+
+    def test_transfers_out_of_other_yards_or_items_do_not_count(self):
+        s = hub_po('TGRID1', transfers=[('TGRID1', EA, MO, 50), ('TACT1', GJ, EA, 50)])
+        self.assertEqual(s.figures['transfers_out'], 0)
+        self.assertEqual(s.qty, 0)
+
+    def test_ceiling_tile_hub_po_is_its_own_need_only(self):
+        """GJ ACT at 80 (min 100, max 200): 120, Eagle's shortfall not added."""
+        ln = line(build(), GJ, 'TACT1')
+        self.assertEqual(ln.suggested, 120)
+        self.assertNotIn('spoke_shortfalls', ln.suggestion['figures'])
+        self.assertFalse(any('incl.' in n for n in ln.route.notes))
+
+    def test_container_items_use_the_same_formula_without_a_question(self):
+        """CS114 (HUB_MINMAX_COVERS_ALL_YARDS): no 'question for Max' note, no rule 11 flag."""
+        a = line(build(), GJ, 'CS114')
+        self.assertEqual(a.suggested, 1100)                            # 2000 - 900
+        b = line(build(transfers_out=[('CS114', GJ, EA, 48)]), GJ, 'CS114')
+        self.assertEqual(b.suggested, 1148)                            # 2000 - (900 - 48)
+        for ln in (a, b):
+            texts = ln.suggestion['flags'] + ln.suggestion['reasons'] + ln.route.notes
+            self.assertFalse(any('question for Max' in x or 'rule 11' in x for x in texts), texts)
+            self.assertFalse(any('RULES.md 7.5 says' in x for x in texts))
+
+    def test_rides_hub_order_line_shows_its_own_need(self):
         """STI: Eagle rides Glenwood's order (HB0036). Glenwood at 12 is above its
-        min 10 alone; Eagle needs 14 (1 -> 15), Glenwood drops to -2: it orders
-        14 + (30 - 12) = 32. The Eagle line stays a check line (not ordered twice)."""
-        ln = line(self.res, GW, 'ES120BR')
-        self.assertEqual(ln.suggested, 32)
-        self.assertEqual(ln.suggestion['figures']['spoke_shortfalls'], {EA: 14})
-        ride = line(self.res, EA, 'ES120BR')
+        min 10: no Glenwood order (Eagle's 14 is not added). The Eagle line stays a
+        check line with its own suggested 14 for the hub buyer to add."""
+        res = build()
+        self.assertFalse(any(ln.item == 'ES120BR' and ln.yard == GW for ln in all_lines(res).values()))
+        ride = line(res, EA, 'ES120BR')
         self.assertTrue(ride.in_check)
         self.assertEqual(ride.route.rides_hub, GW)
+        self.assertEqual(ride.suggested, 14)
+        self.assertIn("adds this line's suggested quantity", ride.check_reasons[0])
+        self.assertIn('does not include it', ride.check_reasons[0])
 
     def test_network_check_stays_flagged(self):
-        ln = line(self.res, GJ, 'TGRID1')
-        self.assertIn(G.NETWORK_CHECK_NOT_BUILT, ln.suggestion['flags'])
+        s = hub_po('TGRID1', on_hand=50)
+        self.assertEqual(s.qty, 150)
+        self.assertIn(G.NETWORK_CHECK_NOT_BUILT, s.flags)
         self.assertIn('13-week sales are not in the loaded data', G.NETWORK_CHECK_NOT_BUILT)
 
+    def test_old_spoke_needs_request_is_ignored(self):
+        """A caller passing the old spoke_needs key gets the new rule: nothing added."""
+        d = datasets()
+        s = G.suggest({'item': 'TGRID1', 'yard': GJ, 'kind': 'po', 'run_date': RUN,
+                       'category': 'grid', 'hub_spokes': [EA],
+                       'spoke_needs': [{'yard': EA, 'qty': 35, 'status': 'suggested'}]}, d, rules())
+        self.assertEqual(s.qty, 0)
+        self.assertNotIn('spoke_shortfalls', s.figures)
 
-class TestNoApprovedMinMax(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.res = build()
 
-    def test_spoke_without_approved_minmax_adds_nothing_and_is_flagged(self):
-        """Glenwood and Durango TACT1 are short with BisTrack min/max but no
-        approved override: nothing added for them, each flagged."""
-        ln = line(self.res, GJ, 'TACT1')
-        self.assertNotIn(GW, ln.suggestion['figures']['spoke_shortfalls'])
-        self.assertNotIn(DU, ln.suggestion['figures']['spoke_shortfalls'])
-        for yard in (GW, DU):
-            flag = next(x for x in ln.suggestion['flags']
-                        if x.startswith(f'{yard} shortfall not added'))
-            self.assertIn("planner's own min/max is not rebuilt", flag)
-            self.assertIn("BisTrack's is not used instead", flag)
+class TestHubRowWithoutMinMax(unittest.TestCase):
 
     def test_hub_without_approved_minmax_gets_no_number(self):
         r = rules()
         r['minmax_overrides'] = [x for x in r['minmax_overrides']
                                  if not (x['item'] == 'TGRID1' and x['yard'] == GJ)]
-        data = datasets()
         s = G.suggest({'item': 'TGRID1', 'yard': GJ, 'kind': 'po', 'run_date': RUN,
-                       'sheet_type': 'hub', 'category': 'grid',
-                       'spoke_needs': [{'yard': EA, 'qty': 35, 'status': 'suggested'}]},
-                      data, r)
+                       'sheet_type': 'hub', 'category': 'grid', 'hub_spokes': [EA]},
+                      datasets(), r)
         self.assertIsNone(s.qty)
-        self.assertNotIn('spoke_shortfalls', s.figures)
-        self.assertTrue(any("spokes' shortfalls are not added" in x and 'not rebuilt' in x
-                            for x in s.flags))
+        self.assertIn('minmax_source_no_override', s.decisions)
 
-    def test_spoke_with_no_number_is_not_guessed(self):
+    def test_planner_hub_role_is_a_hub_row_without_spokes_given(self):
+        """A planner.html hub row (role 'hub') takes transfers out off even when the
+        caller names no spokes."""
+        r = rules()
+        r['minmax_overrides'] = [x for x in r['minmax_overrides']
+                                 if not (x['item'] == 'TGRID1' and x['yard'] == GJ)]
+        d = datasets([('TGRID1', GJ, EA, 30)])
+        d['planner_minmax'] = [{'yard': GJ, 'item': 'TGRID1', 'min': 100, 'max': 200, 'stock': True,
+                                'source': 'planner', 'figures': {'role': 'hub'}}]
         s = G.suggest({'item': 'TGRID1', 'yard': GJ, 'kind': 'po', 'run_date': RUN,
-                       'category': 'grid',
-                       'spoke_needs': [{'yard': EA, 'qty': None, 'status': 'needs_decision',
-                                        'why': 'x', 'no_minmax': True}]},
-                      datasets(), rules())
-        self.assertEqual(s.qty, 0)   # GJ above its min alone; nothing added for Eagle
-        self.assertTrue(any(x.startswith('Eagle shortfall not added') for x in s.flags))
+                       'category': 'grid'}, d, r)
+        self.assertEqual(s.figures['planner_role'], {GJ: 'hub'})
+        self.assertEqual(s.qty, 110)                                   # 200 - (120 - 30)
+        d['planner_minmax'][0]['figures']['role'] = 'spoke'
+        s = G.suggest({'item': 'TGRID1', 'yard': GJ, 'kind': 'po', 'run_date': RUN,
+                       'category': 'grid'}, d, r)
+        self.assertEqual(s.qty, 0)                                     # not a hub row: 120 > 100
+        self.assertNotIn('transfers_out', s.figures)
 
 
-class TestLeftAlone(unittest.TestCase):
-    def test_container_items_left_open_rule_conflict(self):
-        """CS114: RULES.md 7.5 (GJ min/max covers all yards) vs 7.9: not picked.
-        The GJ quantity is unchanged and the line says why."""
-        on, off = build(), build(add_spoke_shortfalls=False)
-        a, b = line(on, GJ, 'CS114'), line(off, GJ, 'CS114')
-        self.assertEqual(a.suggested, b.suggested)
-        self.assertNotIn('spoke_shortfalls', a.suggestion['figures'])
-        self.assertTrue(any('RULES.md 7.5' in x and 'not picked' in x for x in a.suggestion['flags']))
+class TestWeeklyFixture(unittest.TestCase):
 
-    def _compare(self, on, off, ignore):
-        a, b = all_lines(on), all_lines(off)
-        self.assertEqual(set(a) - ignore, set(b) - ignore)
-        for k in set(a) - ignore:
-            self.assertEqual((a[k].suggested, a[k].in_check), (b[k].suggested, b[k].in_check), k)
-        for x, y in zip(on.sheets, off.sheets):
-            self.assertEqual(x.key, y.key)
-            self.assertEqual(x.blocks, y.blocks)
-            # A hub line that now has a number can add a section; no section's block changes.
-            self.assertEqual([s['section'] for s in x.sections if s['blocked']],
-                             [s['section'] for s in y.sections if s['blocked']])
-
-    def test_hub_block_and_non_hub_quantities_unchanged_on_made_up_data(self):
-        on, off = build(), build(add_spoke_shortfalls=False)
-        hub_po = {k for k, ln in all_lines(on).items() if ln.suggestion['figures'].get('spoke_shortfalls')}
-        self.assertEqual({(k[1], k[2]) for k in hub_po},
-                         {(GJ, 'TGRID1'), (GJ, 'TACT1'), (GW, 'ES120BR')})
-        hub = next(bs for bs in on.sheets if bs.key == O.HUB_SHEET)
-        self.assertEqual([s['section'] for s in hub.sections if s['blocked']], ['hub'])
-        self._compare(on, off, hub_po)
-
-    def test_hub_block_and_non_hub_quantities_unchanged_on_weekly_fixture(self):
+    def test_hub_rows_follow_the_formula_and_hub_block_stays(self):
         with open(WEEKLY) as f:
             data = json.load(f)
-
-        def run(**kw):
-            return O.build_order_sheets(S.inputs_from_fixture(data), data['items'], data['run_date'],
-                                        BASE_RULES, **kw)
-        on, off = run(), run(add_spoke_shortfalls=False)
-        hub = next(bs for bs in on.sheets if bs.key == O.HUB_SHEET)
+        res = O.build_order_sheets(S.inputs_from_fixture(data), data['items'], data['run_date'],
+                                   BASE_RULES)
+        hub = next(bs for bs in res.sheets if bs.key == O.HUB_SHEET)
         self.assertEqual([s['section'] for s in hub.sections if s['blocked']], ['hub'])
-        hub_po = {k for k, ln in all_lines(on).items() if ln.suggestion['figures'].get('spoke_shortfalls')}
-        self._compare(on, off, hub_po)
+        rows = [ln for bs in res.sheets for ln in bs.lines()
+                if 'position_after_transfers' in ln.suggestion['figures']]
+        self.assertTrue(rows)
+        for ln in rows:
+            f = ln.suggestion['figures']
+            self.assertNotIn('spoke_shortfalls', f)
+            self.assertEqual(f['position_after_transfers'], f['position'] - f['transfers_out'])
+            if ln.suggested:
+                self.assertEqual(f['raw'], f['max'] - f['position_after_transfers'])
 
 
 if __name__ == '__main__':
