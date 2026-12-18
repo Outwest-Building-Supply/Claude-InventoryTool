@@ -1,5 +1,13 @@
 # Status
 
+## PR #30 (2026-12-17): SmartViews 782/785/786, pairs.txt reconciliation, and rebuild_data.py port
+
+- **SmartViews 782 (Stock), 785 (Demand), 786 (Lead Time):** Added to bistrack/client.py (ALLOWED_SMARTVIEW_IDS), bistrack/smartviews.py (filters_confirmed=False, default_filters={} pending live probe / Hugh confirmation), scripts/nightly_load.py (OPTIONAL_SMARTVIEWS, fail-soft, never fails the night), and scripts/probe_smartviews.py (counts-and-headers-only check).
+- **Supabase staging migration (NOT applied):** supabase/migrations/20261217000001_sv782_sv785_sv786.sql adds public.bistrack_sv782, public.bistrack_sv785, public.bistrack_sv786 (RLS on, service_role select/insert) and extends load_log_smartview_chk. latest_good_night is unchanged.
+- **pairs.txt reconciliation:** Reconciled Max's 72-pair pairs.txt against rules/history_merges.csv (9 already present, 0 conflicts, 63 new canonical SSMA pairs added as HM0056..HM0118, yard=ALL, total 118 rows). Pinned applied 20261215000002_rules_delta.sql in scripts/build_rules_seed.py and generated unapplied supabase/migrations/20261217000002_rules_delta.sql (63 inserts, NOT applied).
+- **rebuild_data.py port (planner/rebuild_minmax_data.py + planner/planner_minmax.py):** Ported Max's min/max data builder (legacy-to-canonical merges, 52-week/13-week/24-month demand aggregation, 5-step ASAP lead-time fallback with -1 day min-1 clamping, unit cost derivation, short-history yard annualization, and sales-weighted seasonality with n / (n + 10) shrinkage). Added rebuild_from_staging() (gated by optional_view_rows) and planner_minmax.page_with_data() so planner_minmax.compute() runs directly on rebuilt data with or without planner.html.
+
+
 ## Max's rules of 2026-12-17 and SV 907 fallback routing (2026-12-17)
 
 **Branch:** `sv907-routing-and-max-rules` (PR #29). One `rules/*.csv` row changed (SK0238); one new migration file, `supabase/migrations/20261215000002_rules_delta.sql`, written only, NOT applied (needs Graham's approval; one UPDATE of SK0238). No `original/` file or applied migration changed; `build_rules_seed.py --check` is clean. No network, Supabase or BisTrack call; the tests use made-up codes, POs and labels (plus a few real rule ids, SK0238 and HB0005-HB0012, and the one named GJ item in `tests/test_max_rules_1217.py`; `tests/test_pr29_sv907_and_max_rules.py` uses made-up codes only).

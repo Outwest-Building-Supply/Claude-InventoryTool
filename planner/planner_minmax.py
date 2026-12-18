@@ -341,6 +341,42 @@ def parse_planner_page(text):
     return page
 
 
+def page_with_data(data, template=None):
+    """Build a PlannerPage from rebuilt data (planner.rebuild_minmax_data),
+    either swapping data into an existing PlannerPage template or standalone
+    with standard defaults when no planner.html is provided."""
+    for key in ('asof', 'seas', 'rows'):
+        if key not in data:
+            raise PlannerPageError(f'planner data: missing {key!r}; nothing computed')
+    if template is not None:
+        return PlannerPage(
+            data=data,
+            yards=list(template.yards),
+            bunk=dict(template.bunk),
+            lift=dict(template.lift),
+            hub=template.hub,
+            hub_gw=template.hub_gw,
+            gw_net=set(template.gw_net),
+            hub_leaf={k: list(v) for k, v in template.hub_leaf.items()},
+            box=dict(template.box),
+            dw_rcpt=set(template.dw_rcpt),
+            steel_lg=set(template.steel_lg),
+            page_settings=dict(template.page_settings),
+            settings_drift=list(template.settings_drift),
+        )
+    standard_order = ['Grand Junction', 'Glenwood Springs', 'Eagle', 'Durango', 'Montrose']
+    seen = {r['y'] for r in data['rows'] if r.get('y')}
+    yards = [y for y in standard_order if y in seen] + sorted(seen - set(standard_order))
+    return PlannerPage(
+        data=data,
+        yards=yards or list(standard_order),
+        bunk={}, lift={},
+        hub='Grand Junction', hub_gw='Glenwood Springs',
+        gw_net=set(), hub_leaf={}, box={}, dw_rcpt=set(),
+        steel_lg=set(STEELLG),
+    )
+
+
 def load_planner_page(path):
     """Read planner.html (the only I/O in this module) and parse it."""
     with open(path, encoding='utf-8') as f:

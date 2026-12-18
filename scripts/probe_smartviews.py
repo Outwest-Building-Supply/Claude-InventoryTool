@@ -24,7 +24,7 @@ from bistrack.client import BisTrackClient, BisTrackError, choose_base_url  # no
 from bistrack.export import authenticate, run_export  # noqa: E402
 from bistrack.smartviews import default_filters  # noqa: E402
 
-VIEWS = (845, 893, 846, 847, 837, 866, 907, 908)
+VIEWS = (845, 893, 846, 847, 837, 866, 907, 908, 782, 785, 786)
 # Label values are printed only when there are at most this many distinct
 # values, each at most LABEL_MAX_LEN characters (else only the distinct count).
 LABEL_MAX_DISTINCT = 15
@@ -171,6 +171,34 @@ def aggregates_907(header, rows):
     return out
 
 
+EXPECTED_782 = ('Branch Code', 'Product Code', 'Actual', 'On Order', 'Min', 'Max', 'Average Cost')
+EXPECTED_785 = (
+    'Branch Code', 'Product Code', 'Description', 'Product Group', 'Stock Unit',
+    'Units 52 Wk', 'Weekly Std Dev', 'Orders 52 Wk', 'Sales 52 Wk', 'Cost 52 Wk',
+    'Units Last 13 Wk', 'Units Same 13 Wk LY', 'Last Sold',
+    *(f'M-{k:02d}' for k in range(23, 0, -1)), 'M-00 (month to date)',
+)
+EXPECTED_786 = (
+    'Branch Code', 'Product Code', 'Supplier', 'PO Lines Received', 'ASAP PO Lines',
+    'Lead Days Median', 'Lead Days Slow 1 in 10', 'Usual Receipt Qty',
+    'Order-Ahead PO Lines', 'Order-Ahead On Time',
+)
+
+
+def aggregates_rebuild_view(sv, expected_cols, header, rows):
+    """Counts-only header and branch-count check for SV 782 / 785 / 786."""
+    missing = [h for h in expected_cols if _col(header, h) is None]
+    out = [f'SV {sv} expected headers: found={len(expected_cols) - len(missing)}/{len(expected_cols)} '
+           f'missing={"|".join(missing) if missing else "none"}']
+    bi = _col(header, 'Branch Code')
+    if bi is not None:
+        branches = {str(r[bi]).strip() for r in rows if bi < len(r) and str(r[bi]).strip()}
+        out.append(f'SV {sv} rows={len(rows)} distinct_branch_codes={len(branches)}')
+    else:
+        out.append(f'SV {sv} rows={len(rows)} distinct_branch_codes=unknown')
+    return out
+
+
 def _read(path):
     if not os.path.exists(path):
         return [], []
@@ -206,6 +234,12 @@ def main(env=None):
                     pulled[sv] = (header, rows)
             except (BisTrackError, ValueError) as e:
                 lines.append(f'SmartView {sv} FAIL {type(e).__name__}: {e}')
+        for sv, cols in ((782, EXPECTED_782), (785, EXPECTED_785), (786, EXPECTED_786)):
+            if sv in pulled:
+                try:
+                    lines.extend(aggregates_rebuild_view(sv, cols, *pulled[sv]))
+                except Exception as e:
+                    lines.append(f'SV {sv} aggregates FAIL {type(e).__name__}')
         for sv, fn in ((907, aggregates_907), (908, aggregates_908)):
             if sv in pulled:
                 try:
