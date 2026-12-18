@@ -13,6 +13,7 @@ import csv
 import datetime
 import math
 
+from planner import history as H
 from planner.sheet import optional_view_rows
 
 BRANCH_TO_YARD = {
@@ -82,31 +83,33 @@ def load_history_merges_csv(path):
                 if str(r.get('status', 'active')).strip().lower() == 'active']
 
 
-def build_merge_maps(pairs=None, history_merges=None):
-    """Build (global_map, yard_map) mapping old_code -> canonical new_code."""
-    global_map = {}
-    yard_map = {}
-    if history_merges:
-        for r in history_merges:
-            if str(r.get('status', 'active')).strip().lower() != 'active':
-                continue
-            new_c = str(r.get('item') or '').strip().upper()
-            old_c = str(r.get('history_from_item') or '').strip().upper()
-            if not new_c or not old_c:
-                continue
-            yard = str(r.get('yard') or 'ALL').strip()
-            if yard.upper() == 'ALL':
-                global_map[old_c] = new_c
-            else:
-                yard_map[(yard, old_c)] = new_c
-    if pairs:
-        if isinstance(pairs, dict):
-            for old_c, new_c in pairs.items():
-                global_map[str(old_c).strip().upper()] = str(new_c).strip().upper()
-        else:
-            for new_c, old_c in pairs:
-                global_map[str(old_c).strip().upper()] = str(new_c).strip().upper()
-    return global_map, yard_map
+def build_merge_maps(pairs=None, history_merges=None, exclude=()):
+    """(global_map, yard_map): old_code -> canonical new_code, one step.
+    Same semantics as planner/history.py build() (active rows, upper-case
+    codes, conflicting rows left out); rebuild_minmax_data() itself follows
+    chains through history.MergeMap.canon()."""
+    return H.build(history_merges, pairs=pairs, exclude=exclude).as_maps()
+
+
+def product_groups_from_sv907(rows):
+    """{CODE: {'g', 'lg'}} from SV 907 rows (each row the BisTrack data dict,
+    or a staging row with 'data'): 'g' is the Group L1 name ('Steel - New'
+    read as 'Steel', as Max's rebuild_data.py does), 'lg' the Product Group
+    (the leaf group, the same name SV 785 carries). Codes whose rows disagree
+    are left out (never picked). Used for the planner's top group when no
+    earlier planner data gives one (standalone mode)."""
+    seen = {}
+    for r in rows or []:
+        d = r.get('data') if isinstance(r.get('data'), dict) else r
+        c = str(d.get('Product Code') or '').strip().upper()
+        if not c:
+            continue
+        g = str(d.get('Group L1') or '').strip()
+        g = 'Steel' if g == 'Steel - New' else g
+        lg = str(d.get('Product Group') or '').strip()
+        seen.setdefault(c, set()).add((g, lg))
+    return {c: {'g': next(iter(v))[0], 'lg': next(iter(v))[1]}
+            for c, v in seen.items() if len(v) == 1}
 
 
 def _ltstats(recs):
@@ -150,8 +153,16 @@ def _seasonality_index(rs, months, full):
 
 def rebuild_minmax_data(stock_rows, demand_rows, lead_time_rows, *,
                         pairs=None, history_merges=None, prior_data=None,
-                        today=None):
-    """Rebuild planner {"asof", "months", "seas", "rows", "ann"} from SV 782/785/786."""
+                        today=None, product_groups=None, merge_exclude=()):
+    """Rebuild planner {"asof", "months", "seas", "rows", "ann"} from SV 782/785/786.
+
+    history_merges / pairs: planner/history.py semantics (chains followed,
+    yard rows before all-yards rows, conflicts left out); merge_exclude: rule
+    ids not applied. product_groups: optional {CODE: {'g', 'lg'}}
+    (product_groups_from_sv907) for the top group 'g' when prior_data has
+    none for the code: prior 'g' > SV 907 Group L1 > the prior 'g' most
+    common in the code's SV 785 Product Group > 'Other'. Without prior data
+    and SV 907 every row reads 'Other' (one category)."""
     if today is None:
         today_date = datetime.date.today()
     elif isinstance(today, datetime.date):
@@ -163,11 +174,11 @@ def rebuild_minmax_data(stock_rows, demand_rows, lead_time_rows, *,
     prior_rows = prior.get('rows') or []
     oldrows = {(r['y'], str(r['c']).upper()): r for r in prior_rows if r.get('y') and r.get('c')}
     gold = {str(r['c']).upper(): r['g'] for r in prior_rows if r.get('c') and r.get('g')}
-    global_map, yard_map = build_merge_maps(pairs=pairs, history_merges=history_merges)
+    mm = H.build(history_merges, pairs=pairs, exclude=merge_exclude)
+    pgroups = {str(k).strip().upper(): v for k, v in (product_groups or {}).items()}
 
     def canon(yard, code):
-        c = str(code or '').strip().upper()
-        return yard_map.get((yard, c), global_map.get(c, c))
+        return mm.canon(yard, code)
 
     low_votes = collections.defaultdict(collections.Counter)
     for r in demand_rows:
@@ -177,6 +188,8 @@ def rebuild_minmax_data(stock_rows, demand_rows, lead_time_rows, *,
 
     def topg(yard, code, low):
         g = gold.get(code) or gold.get(canon(yard, code))
+        if not g:
+            g = (pgroups.get(code) or {}).get('g')
         if not g:
             g = low_votes[low].most_common(1)[0][0] if low_votes.get(low) else 'Other'
         return 'Steel' if g == 'Steel - New' else g
@@ -287,7 +300,8 @@ def rebuild_minmax_data(stock_rows, demand_rows, lead_time_rows, *,
             'lm': lm, 'lp': lp, 'lb': lb, 'ln': ln,
             'uc': round(uc, 4) if uc is not None else None,
             'lot': lot, 'ls': a['ls'], 'm': [round(v, 2) for v in a['m']],
-            'lg': a['low'] or '', 'gm': round(a['sal'] - a['cost'], 2),
+            'lg': a['low'] or (pgroups.get(c) or {}).get('lg') or '',
+            'gm': round(a['sal'] - a['cost'], 2),
         })
 
     months = []
@@ -334,8 +348,11 @@ def rebuild_minmax_data(stock_rows, demand_rows, lead_time_rows, *,
 
 
 def rebuild_from_staging(staging, night, load_log=None, *, pairs=None,
-                         history_merges=None, prior_data=None, today=None):
-    """Build planner data from staging tables 782, 785, 786 for night, gated by load_log."""
+                         history_merges=None, prior_data=None, today=None,
+                         product_groups=None, merge_exclude=()):
+    """Build planner data from staging tables 782, 785, 786 for night, gated by load_log.
+    product_groups: None reads SV 907 from staging when that night's 907 is usable
+    (optional_view_rows); pass {} to use none."""
     views = {}
     notes = []
     report = {'ready': False, 'night': night, 'views': {}, 'notes': notes}
@@ -345,9 +362,14 @@ def rebuild_from_staging(staging, night, load_log=None, *, pairs=None,
         views[sv] = [r.get('data') or {} for r in rows] if rows is not None else None
     if any(views[sv] is None for sv in (782, 785, 786)):
         return None, report
+    if product_groups is None:
+        rows907 = optional_view_rows(907, staging, night, load_log, notes)
+        product_groups = product_groups_from_sv907(rows907) if rows907 else {}
+    report['product_groups'] = len(product_groups)
     data = rebuild_minmax_data(
         views[782], views[785], views[786],
         pairs=pairs, history_merges=history_merges, prior_data=prior_data, today=today,
+        product_groups=product_groups, merge_exclude=merge_exclude,
     )
     report['ready'] = True
     report['rows'] = len(data['rows'])

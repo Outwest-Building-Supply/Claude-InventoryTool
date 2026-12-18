@@ -341,10 +341,111 @@ def parse_planner_page(text):
     return page
 
 
-def page_with_data(data, template=None):
+# Engine config keys (the page constants compute() reads) and their JSON shapes.
+ENGINE_CONFIG_KEYS = ('yards', 'hub', 'hub_gw', 'gw_net', 'hub_leaf', 'box', 'bunk', 'lift',
+                      'dw_rcpt', 'steel_lg')
+STANDARD_YARD_ORDER = ['Grand Junction', 'Glenwood Springs', 'Eagle', 'Durango', 'Montrose']
+DEFAULT_HUB = 'Grand Junction'
+
+
+def engine_config_from_rules(rules, report=None):
+    """Standalone engine config (no planner.html) from the rules tables and
+    standard engine defaults. Nothing is copied from planner.html.
+
+    - hub: the hub yard of the active hub_items 'category' rows for the four
+      planner hub departments (HUB_GROUP words, hub_role hub_buys_for_network);
+      DEFAULT_HUB when none; rows that name two hub yards: DEFAULT_HUB and
+      counted (never picked).
+    - gw_net: empty, hub_gw = hub. hub_items HB0003 sends insulation for
+      Eagle / Glenwood / Montrose through the GJ hub; a separate Glenwood
+      insulation network exists only if an engine config file says so.
+    - bunk: pack_sizes active code rows with order_by 'bunk' and no yard
+      ({CODE: count}); a code with two counts is left out and counted.
+    - box, lift, dw_rcpt: empty (engine defaults: lot rounded up to a whole
+      unit; steel in 10s, as pack_sizes PK0177 / PK0181 say). pack_sizes box /
+      carton rows are applied to the order quantity by planner/suggest.py.
+    - hub_leaf: empty. No rules table maps BisTrack product groups to the
+      planner's hub departments, so without an engine config file no row is a
+      hub row and no synthetic hub row is built (counted by the caller).
+    - steel_lg: STEELLG (original/gen.py).
+    report (optional dict): counts only."""
+    rep = report if report is not None else {}
+    words = {w.lower() for w in HUB_GROUP.values()}
+    hubs = set()
+    for r in rules.get('hub_items', []):
+        if (r.get('status') == 'active' and r.get('match_type') == 'category'
+                and str(r.get('category') or '').strip().lower() in words
+                and r.get('hub_role') == 'hub_buys_for_network' and r.get('hub_yard')):
+            hubs.add(r['hub_yard'].strip())
+    rep['hub_yards_in_rules'] = len(hubs)
+    hub = next(iter(hubs)) if len(hubs) == 1 else DEFAULT_HUB
+    bunk, seen, conflicts = {}, {}, 0
+    for r in rules.get('pack_sizes', []):
+        if (r.get('status') == 'active' and r.get('match_type') == 'code'
+                and r.get('order_by') == 'bunk' and not str(r.get('yard') or '').strip()):
+            try:
+                q = float(r.get('pack_qty'))
+            except (TypeError, ValueError):
+                continue
+            if q > 0:
+                seen.setdefault(code_key(r.get('item')), set()).add(int(q) if q.is_integer() else q)
+    for k, qs in seen.items():
+        if len(qs) == 1:
+            bunk[k] = next(iter(qs))
+        else:
+            conflicts += 1
+    rep['bunk_from_rules'] = len(bunk)
+    rep['bunk_conflicts'] = conflicts
+    return {'hub': hub, 'hub_gw': hub, 'gw_net': [], 'hub_leaf': {}, 'box': {}, 'bunk': bunk,
+            'lift': {}, 'dw_rcpt': [], 'steel_lg': sorted(STEELLG)}
+
+
+def engine_config_from_page(page):
+    """The page constants as a JSON-ready engine config (for a file kept
+    OUTSIDE the repository: it is Outwest data). Round-trips through
+    page_with_data(data, config=...)."""
+    return {'yards': list(page.yards), 'hub': page.hub, 'hub_gw': page.hub_gw,
+            'gw_net': sorted(page.gw_net), 'hub_leaf': {k: list(v) for k, v in page.hub_leaf.items()},
+            'box': dict(page.box), 'bunk': dict(page.bunk),
+            'lift': {k: list(v) if isinstance(v, (list, tuple)) else v for k, v in page.lift.items()},
+            'dw_rcpt': sorted(page.dw_rcpt), 'steel_lg': sorted(page.steel_lg)}
+
+
+def merge_engine_config(*configs):
+    """Later configs win per key (only ENGINE_CONFIG_KEYS; None values skipped)."""
+    out = {}
+    for c in configs:
+        for k, v in (c or {}).items():
+            if k in ENGINE_CONFIG_KEYS and v is not None:
+                out[k] = v
+    return out
+
+
+def load_engine_config(path):
+    """Read an engine config JSON file (engine_config_from_page shape, any
+    subset of ENGINE_CONFIG_KEYS). Unknown keys or wrong shapes fail loudly."""
+    with open(path, encoding='utf-8') as f:
+        cfg = json.load(f)
+    if not isinstance(cfg, dict):
+        raise PlannerPageError('engine config: expected a JSON object')
+    bad = sorted(set(cfg) - set(ENGINE_CONFIG_KEYS))
+    if bad:
+        raise PlannerPageError(f'engine config: unknown keys {bad}')
+    shapes = {'yards': list, 'hub': str, 'hub_gw': str, 'gw_net': list, 'hub_leaf': dict,
+              'box': dict, 'bunk': dict, 'lift': dict, 'dw_rcpt': list, 'steel_lg': list}
+    for k, v in cfg.items():
+        if not isinstance(v, shapes[k]):
+            raise PlannerPageError(f'engine config: {k} should be a {shapes[k].__name__}')
+    return cfg
+
+
+def page_with_data(data, template=None, config=None):
     """Build a PlannerPage from rebuilt data (planner.rebuild_minmax_data),
-    either swapping data into an existing PlannerPage template or standalone
-    with standard defaults when no planner.html is provided."""
+    either swapping data into an existing PlannerPage template (planner.html)
+    or standalone, with no planner.html: config (engine_config_from_rules()
+    merged with an optional engine config file; ENGINE_CONFIG_KEYS) over the
+    standard defaults (hub Grand Junction, no hub departments, no packs,
+    STEELLG). Yards default to the standard order, limited to the data's."""
     for key in ('asof', 'seas', 'rows'):
         if key not in data:
             raise PlannerPageError(f'planner data: missing {key!r}; nothing computed')
@@ -364,16 +465,22 @@ def page_with_data(data, template=None):
             page_settings=dict(template.page_settings),
             settings_drift=list(template.settings_drift),
         )
-    standard_order = ['Grand Junction', 'Glenwood Springs', 'Eagle', 'Durango', 'Montrose']
+    cfg = config or {}
     seen = {r['y'] for r in data['rows'] if r.get('y')}
-    yards = [y for y in standard_order if y in seen] + sorted(seen - set(standard_order))
+    order = list(cfg.get('yards') or STANDARD_YARD_ORDER)
+    yards = [y for y in order if y in seen] + sorted(seen - set(order))
+    hub = cfg.get('hub') or DEFAULT_HUB
     return PlannerPage(
         data=data,
-        yards=yards or list(standard_order),
-        bunk={}, lift={},
-        hub='Grand Junction', hub_gw='Glenwood Springs',
-        gw_net=set(), hub_leaf={}, box={}, dw_rcpt=set(),
-        steel_lg=set(STEELLG),
+        yards=yards or order,
+        bunk={code_key(k): v for k, v in (cfg.get('bunk') or {}).items()},
+        lift={str(k): v for k, v in (cfg.get('lift') or {}).items()},
+        hub=hub, hub_gw=cfg.get('hub_gw') or hub,
+        gw_net=set(cfg.get('gw_net') or ()),
+        hub_leaf={k: list(v) for k, v in (cfg.get('hub_leaf') or {}).items()},
+        box={code_key(k): v for k, v in (cfg.get('box') or {}).items()},
+        dw_rcpt={code_key(c) for c in (cfg.get('dw_rcpt') or ())},
+        steel_lg=set(cfg.get('steel_lg') or STEELLG),
     )
 
 

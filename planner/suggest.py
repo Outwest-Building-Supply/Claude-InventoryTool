@@ -95,6 +95,7 @@ import re
 from dataclasses import asdict, dataclass, field
 
 from . import checks as C
+from . import history as H
 from . import rules as R
 from .plan import free_stock, plan_item
 
@@ -121,7 +122,7 @@ OPEN_DECISIONS = {
     'missing_data': ('Input data needed for the number is missing; whether that blocks the '
                      'draft or only flags it is not decided (STATUS.md, sheet builder item 2).'),
 }
-UNDECIDED_MERGES = ('HM0002', 'HM0003')
+UNDECIDED_MERGES = H.UNDECIDED_MERGES
 SKIP_ZERO_TYPES = ('skip', 'not_stocked', 'exclude', 'leave_alone', 'no_reorder', 'sell_down')
 # Max's build_minmax.py (2026-12-17) HOLD: a skip whose reason says this is a
 # temporary hold, not a stocking decision. Such a skip never sets 0/0.
@@ -500,15 +501,23 @@ def _history_merges(rules, item, yard):
 
 
 def _sales_12m(data, item, yard, rules, out):
-    """12-month sales at the yard, with decided merges added. None after a stop."""
+    """12-month sales at the yard, with decided merges added. None after a stop.
+
+    When the sales rows already carry the merges (planner/sheet.py
+    apply_history_merges: 'history_applied' on every row, as the order sheets
+    give them), the number is used as it is and each applied rule is named;
+    nothing is added twice. Otherwise the direct merges are added here."""
     if data.get('sales_12m') is None:
         out.stop('needs_data', '12-month sales (SV 894 Qty Sold 12M) not loaded', 'missing_data')
         return None
-    by_key = {(r['yard'], r['item']): r.get('sold_12m') for r in data['sales_12m']}
+    rows = {(r['yard'], r['item']): r for r in data['sales_12m']}
+    by_key = {k: r.get('sold_12m') for k, r in rows.items()}
     sold = by_key.get((yard, item))
     if sold is None:
         out.stop('needs_data', f'no 12-month sales row for {item} at {yard}', 'missing_data')
         return None
+    row = rows[(yard, item)]
+    applied = row.get('history_applied')
     for m in _history_merges(rules, item, yard):
         if m['item'] != item:
             out.flag(f"{m['rule_id']}: {item} sales also count toward {m['item']}")
@@ -520,12 +529,20 @@ def _sales_12m(data, item, yard, rules, out):
                 return None
             out.flag(f"{m['rule_id']} undecided; not applied (sales already above 0)")
             continue
+        if applied is not None:
+            if m['rule_id'] not in applied:
+                out.flag(f"{m['rule_id']}: merge not applied at {yard} (no usable sales row "
+                         f"for {m['history_from_item']})")
+            continue
         old = by_key.get((yard, m['history_from_item']))
         if old is None:
             out.flag(f"{m['rule_id']}: no sales row for {m['history_from_item']}; merge not applied")
         else:
             sold += old
             out.use(m['rule_id'], f"{m['history_from_item']} sales ({old}) added to {item}")
+    for rid in applied or []:
+        out.use(rid, f"old-code 12-month sales already added to {item} at {yard} "
+                     f"(own {row.get('sold_12m_own')}, with history {sold})")
     return sold
 
 
