@@ -53,7 +53,9 @@ export function json(body: unknown, status = 200): Response {
 
 type Guard = { ok: true; user: AuthUser } | { ok: false; res: Response };
 
-export async function guard(deps: HandlerDeps): Promise<Guard> {
+export type GuardDeps = Pick<HandlerDeps, 'missingConfig' | 'getUser' | 'isAllowed'>;
+
+export async function guard(deps: GuardDeps): Promise<Guard> {
   const missing = deps.missingConfig();
   if (missing.length) return { ok: false, res: json({ error: 'not_configured', missing }, 503) };
   let user: AuthUser | null = null;

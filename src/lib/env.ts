@@ -55,3 +55,15 @@ export function emailAllowed(email: string | null | undefined, env: Env = proces
   const at = e.lastIndexOf('@');
   return at > 0 && domains.includes(e.slice(at + 1));
 }
+
+/** Optional PLANNER_RULE_EDITORS (comma list of emails, case-insensitive):
+ * who may change rules in the Rules tab. Blank or unset means nobody can
+ * (every allowed user can still view the rules). */
+export function ruleEditors(env: Env = process.env): string[] {
+  return val(env, 'PLANNER_RULE_EDITORS').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+export function canEditRules(email: string | null | undefined, env: Env = process.env): boolean {
+  const e = (email ?? '').trim().toLowerCase();
+  return !!e && ruleEditors(env).includes(e);
+}
