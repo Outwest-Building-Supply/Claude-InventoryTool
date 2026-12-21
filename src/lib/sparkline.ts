@@ -1,6 +1,9 @@
-// Inline SVG sparkline helpers. The PR #32 details JSON has no demand series
-// today; when a later publish adds one (monthly or weekly numbers) under one of
-// SERIES_KEYS it is drawn, otherwise the row shows a flat "no series" mark.
+// Inline SVG sparkline helpers. Since PR #34 the nightly publish writes
+// details.m: monthly units sold, oldest first (planner/publish.py
+// demand_series(); whole numbers as ints, others to 2 decimals). It is left
+// out when there is no usable history (too short, not numeric or all zeros),
+// and then the row shows a flat "no series" mark. The other SERIES_KEYS are
+// accepted for older or future payloads.
 
 export const SERIES_KEYS = ['m', 'monthly', 'weekly', 'demand', 'plan_weeks', 'series'] as const;
 
@@ -13,6 +16,13 @@ export function demandSeries(details: Record<string, unknown> | null | undefined
     }
   }
   return null;
+}
+
+/** Screen-reader / tooltip text for a series, e.g.
+ * "Monthly demand, last 24 months, low 0 to high 120". */
+export function seriesLabel(values: number[]): string {
+  const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''));
+  return `Monthly demand, last ${values.length} months, low ${fmt(Math.min(...values))} to high ${fmt(Math.max(...values))}`;
 }
 
 /** SVG path "M x,y L ..." for values in a w x h box (pad px inside). */

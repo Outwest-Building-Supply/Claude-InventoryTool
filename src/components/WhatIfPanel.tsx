@@ -4,7 +4,16 @@
 // table shows the live nightly numbers and no math runs. On: the loaded rows
 // are re-estimated in the browser (src/lib/whatif.ts) and the deltas shown.
 
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { cloneSettings, DEFAULT_SETTINGS, type Abc, type SsMode, type WhatIfSettings } from '@/lib/whatif.ts';
+import {
+  browserSessionStore,
+  helpShown,
+  markHelpShown,
+  shouldConfirmTurnOn,
+  WHATIF_HELP,
+  WHATIF_HELP_TITLE,
+} from '@/lib/whatifHelp.ts';
 
 interface Props {
   on: boolean;
@@ -50,12 +59,133 @@ function NumIn({
   );
 }
 
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** The "How What-If works" dialog. confirm: the first switch-on this session
+ * (primary turns What-If on, Cancel / Escape / backdrop leave it Off);
+ * otherwise a plain explanation with one Close button. */
+function WhatIfHelpModal({ confirm, onConfirm, onClose }: { confirm: boolean; onConfirm: () => void; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    first.current?.focus();
+    return () => opener?.focus();
+  }, []);
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if (e.key !== 'Tab' || !box.current) return;
+    const f = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    if (f.length === 0) return;
+    const a = f[0];
+    const z = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === a) {
+      e.preventDefault();
+      z.focus();
+    } else if (!e.shiftKey && document.activeElement === z) {
+      e.preventDefault();
+      a.focus();
+    }
+  }
+
+  return (
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        ref={box}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="whatif-help-title"
+        onKeyDown={onKeyDown}
+      >
+        <div className="modal-head">
+          <h2 id="whatif-help-title">{WHATIF_HELP_TITLE}</h2>
+          {!confirm && (
+            <button ref={first} className="btn ghost sm" onClick={onClose}>
+              Close
+            </button>
+          )}
+        </div>
+        <div className="modal-body">
+          {WHATIF_HELP.map((sec) => (
+            <section key={sec.id}>
+              <h3>{sec.title}</h3>
+              {sec.paragraphs?.map((t) => <p key={t}>{t}</p>)}
+              {sec.items && sec.id === 'glossary' ? (
+                <dl className="gloss">
+                  {sec.items.map((it) => (
+                    <div key={it.term ?? it.text}>
+                      <dt>{it.term}</dt>
+                      <dd>{it.text}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                sec.items && (
+                  <ul>
+                    {sec.items.map((it) => (
+                      <li key={it.text}>{it.text}</li>
+                    ))}
+                  </ul>
+                )
+              )}
+            </section>
+          ))}
+        </div>
+        <div className="modal-foot">
+          {confirm ? (
+            <>
+              <button className="btn ghost" onClick={onClose}>
+                Cancel
+              </button>
+              <button ref={first} className="btn" onClick={onConfirm}>
+                Got it, turn on What-If
+              </button>
+            </>
+          ) : (
+            <button className="btn" onClick={onClose}>
+              Close
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function WhatIfPanel({ on, onToggle, settings: s, onChange, changed }: Props) {
   const set = (fn: (x: WhatIfSettings) => void) => {
     const n = cloneSettings(s);
     fn(n);
     onChange(n);
   };
+  // null: closed. 'confirm': first switch-on this session. 'info': help button.
+  const [help, setHelp] = useState<null | 'confirm' | 'info'>(null);
+  const shownRef = useRef(false); // in-memory fallback when sessionStorage is blocked
+
+  function toggle(next: boolean) {
+    const store = browserSessionStore();
+    if (shouldConfirmTurnOn(next, shownRef.current || helpShown(store))) {
+      shownRef.current = true;
+      markHelpShown(store);
+      setHelp('confirm');
+      return;
+    }
+    onToggle(next);
+  }
+
+  function openHelp() {
+    shownRef.current = true;
+    markHelpShown(browserSessionStore());
+    setHelp('info');
+  }
+
   return (
     <section className="whatif" aria-label="What-if tuning">
       <div className="head">
@@ -72,8 +202,11 @@ export default function WhatIfPanel({ on, onToggle, settings: s, onChange, chang
             </button>
           )}
           <label className="tog">
-            <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} /> {on ? 'On' : 'Off (live nightly numbers)'}
+            <input type="checkbox" checked={on} onChange={(e) => toggle(e.target.checked)} /> {on ? 'On' : 'Off (live nightly numbers)'}
           </label>
+          <button className="btn ghost sm" aria-haspopup="dialog" onClick={openHelp}>
+            How What-If works
+          </button>
         </div>
       </div>
       {on && (
@@ -160,6 +293,16 @@ export default function WhatIfPanel({ on, onToggle, settings: s, onChange, chang
           estimates. Orders per year are not published yet, so the stock threshold keeps each row&apos;s stocked flag. The
           nightly engine stays the source of truth.
         </p>
+      )}
+      {help && (
+        <WhatIfHelpModal
+          confirm={help === 'confirm'}
+          onConfirm={() => {
+            setHelp(null);
+            onToggle(true);
+          }}
+          onClose={() => setHelp(null)}
+        />
       )}
     </section>
   );

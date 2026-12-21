@@ -69,6 +69,20 @@ select:focus-visible,input:focus-visible,button:focus-visible,.th:focus-visible,
 .btn.ghost{background:transparent;color:var(--accent)}
 .btn.sm{padding:5px 12px;font-size:13px}
 .btn:disabled{opacity:.5;cursor:default}
+/* what-if help dialog */
+.modal-back{position:fixed;inset:0;background:rgba(22,23,28,.45);display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;z-index:10;overflow-y:auto}
+.modal{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:6px;box-shadow:0 12px 32px rgba(22,23,28,.25);width:100%;max-width:680px;display:flex;flex-direction:column;max-height:88vh}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px 10px;border-bottom:1px solid var(--line-2)}
+.modal-head h2{color:var(--accent)}
+.modal-body{padding:6px 20px 14px;overflow-y:auto;font-size:14.5px}
+.modal-body h3{font-size:16px;margin:14px 0 6px}
+.modal-body p{margin:0 0 6px}
+.modal-body ul{margin:0;padding-left:20px}
+.modal-body li{margin-bottom:4px}
+.gloss{margin:0;display:flex;flex-direction:column;gap:8px}
+.gloss dt{font-weight:600}
+.gloss dd{margin:0;color:var(--muted)}
+.modal-foot{display:flex;justify-content:flex-end;gap:10px;padding:12px 20px 16px;border-top:1px solid var(--line-2)}
 /* table */
 .tablebar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
 .tscroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px}

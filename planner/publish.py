@@ -116,6 +116,27 @@ def _get(obj, name, default=None):
 # planner_minmax_rows
 # ---------------------------------------------------------------------------
 
+def demand_series(v):
+    """The monthly demand series for details['m'] (sparklines), or None.
+
+    v: the PlannerRow 'm' list (monthly units, oldest first). Values are
+    rounded to 2 decimals and whole numbers become ints (compact JSON). None
+    when there is no usable series: not a list, fewer than 2 values, any value
+    that is not a finite number (bools included), or all zeros (no history),
+    so the dashboard shows its flat "no series" mark instead."""
+    if not isinstance(v, (list, tuple)) or len(v) < 2:
+        return None
+    out = []
+    for x in v:
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+            return None
+        x = round(float(x), 2)
+        out.append(int(x) if x.is_integer() else x)
+    if not any(out):
+        return None
+    return out
+
+
 def sold_12m_index(rows):
     """{(yard, CODE): sold_12m} from the inputs' sales_12m dataset rows."""
     out = {}
@@ -137,6 +158,8 @@ def build_minmax_rows(run_id, minmax_records, sold_12m=None):
     or any iterable of PlannerRow-like objects or dicts with yard, code (or
     item_code), min, max, stock, abc, syn, category, hub_group, uc, Lm, ...
     sold_12m: optional {(yard, CODE): qty} (sold_12m_index()).
+    details['m'] is the record's monthly series ('m', PR #34) through
+    demand_series(), left out when there is none.
     One row per (run_id, yard, item_code), item_code upper-cased as the
     planner keys it. An exact repeat is dropped; two different records for one
     key raise PublishError (rule 11: never pick one)."""
@@ -154,6 +177,9 @@ def build_minmax_rows(run_id, minmax_records, sold_12m=None):
         details = {k: v for k, v in _json_safe(details).items() if v not in (None, '')}
         if dups:
             details['duplicate_page_rows'] = len(dups)
+        series = demand_series(_get(p, 'm'))
+        if series is not None:
+            details['m'] = series
         row = {
             'run_id': run_id, 'yard': yard, 'item_code': item,
             'min_qty': _num(_get(p, 'min', _get(p, 'min_qty'))),
