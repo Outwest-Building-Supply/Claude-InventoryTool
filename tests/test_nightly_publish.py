@@ -30,6 +30,8 @@ from planner import publish as P  # noqa: E402
 from planner.order_sheets import OrderLine, OrderSheets, BuyerSheet, Route, Tab  # noqa: E402
 from planner.planner_minmax import PlannerRow  # noqa: E402
 from test_pr31_history_standalone import NIGHT_ID, RUN, staging_input  # noqa: E402
+from rules_supabase_fixture import dumps, supabase_rules_rows  # noqa: E402
+from planner import rules as R  # noqa: E402
 
 MIGRATION = os.path.join(ROOT, 'supabase', 'migrations', '20261218000000_planner_publish.sql')
 WORKFLOW = os.path.join(ROOT, '.github', 'workflows', 'bistrack-nightly-load.yml')
@@ -114,7 +116,7 @@ class FakeSupabase:
             do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = _any
 
             def _send(self, status, obj):
-                data = b'' if obj is None else json.dumps(obj).encode()
+                data = b'' if obj is None else dumps(obj).encode()
                 self.send_response(status)
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(data)))
@@ -142,6 +144,9 @@ class FakeSupabase:
         for sv, rows in sb['staging'].items():
             self.tables[f'bistrack_sv{sv}'] = list(rows)
         self.tables['planner_run'] = []
+        # PR #35: the rules tables, as PostgREST gives them (from rules/*.csv at run time).
+        for t in R.RULES_TABLES:
+            self.tables[f'rules_{t}'] = supabase_rules_rows(t)
 
     def writes(self):
         return [r for r in self.requests if r['method'] != 'GET']
@@ -587,7 +592,8 @@ class TestDryRun(PublishBase):
 class TestLivePublish(PublishBase):
 
     def test_happy_path_order_and_counts(self):
-        code, out, err = self.run_main()
+        # --run-date pinned: a live run otherwise uses today's date (UTC).
+        code, out, err = self.run_main(['--run-date', RUN])
         self.assertEqual(code, 0, err)
         self.assertEqual(err, '')
         writes = self.db.writes()
@@ -630,9 +636,13 @@ class TestLivePublish(PublishBase):
         self.assertEqual({a['artifact_type'] for a in arts},
                          {'buyer_xlsx', 'summary_html', 'planner_data_json'})
         self.assertNotIn('planner_engine_config.json', {a['file_name'] for a in arts})
-        # Never DELETE; output one counts-only line.
+        # Never DELETE; output: the rules source line (PR #35), then one counts-only line.
         self.assertNotIn('DELETE', {r['method'] for r in self.db.requests})
-        self.assertRegex(out.strip(), r'^Planner run 1 status=passed PASS; night=31 '
+        first, last = out.strip().split('\n')
+        self.assertTrue(first.startswith('Rules source: supabase (16 tables, '), first)
+        self.assertEqual(run['rules_source'], 'supabase')
+        self.assertEqual(set(run['rules_snapshot']['counts']), set(R.RULES_TABLES))
+        self.assertRegex(last, r'^Planner run 1 status=passed PASS; night=31 '
                                       r'engine_mode=standalone_rules; minmax_rows=\d+ po_lines=\d+ '
                                       r'transfer_lines=\d+ check_lines=\d+ hold_lines=0 '
                                       r'sheet_count=\d+ artifacts=\d+$')
@@ -778,8 +788,9 @@ class TestWorkflow(unittest.TestCase):
                 self.assertIn("github.event_name != 'pull_request'", l)
         for name in ('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'PLANNER_ENGINE_CONFIG_JSON'):
             self.assertTrue(any(l.strip().startswith(name + ':') for l in self.publish.splitlines()), name)
-        self.assertIn('if [ "$EVENT_NAME" = "pull_request" ]; then\n            args="--dry-run"',
-                      self.publish)
+        # PR #35: pull requests stay on the offline csv rules source.
+        self.assertIn('if [ "$EVENT_NAME" = "pull_request" ]; then\n'
+                      '            args="--dry-run --rules-source csv"', self.publish)
         self.assertNotIn('BISTRACK', self.publish)
         self.assertNotIn('upload-artifact', self.wf)
         self.assertIn('contents: read', self.wf)
