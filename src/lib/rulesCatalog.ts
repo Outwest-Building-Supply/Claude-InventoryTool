@@ -53,7 +53,7 @@ export const STATUSES = ['active', 'pending', 'open_question', 'retired'] as con
 export type RuleStatus = (typeof STATUSES)[number];
 export const CONFLICT_ID_RE = /^Q[0-9]+$/;
 export const PROVENANCE = ['source_file', 'source_ref', 'said_by', 'source_date'] as const;
-export const NIGHTLY_RUN_NOTE = 'Changes take effect on the next nightly run (3:50 AM).';
+export const NIGHTLY_RUN_NOTE = 'Changes take effect on the next nightly run (3:11 AM ET).';
 
 const MATCH_HELP =
   'How the item column is matched: code = one exact item code; code_regex / desc_regex = a pattern on the code or description; category and the others match a group.';

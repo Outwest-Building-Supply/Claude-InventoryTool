@@ -19,7 +19,7 @@ How it works:
 2. Find the rule with the search box or the Status / Yard filters.
 3. Click **Edit** on a row, or **+ Add Rule**. Fill in the form. Every change needs a short answer to "Why are you making this change?".
 4. Click **Review change**, check the before / after list, then **Save change**.
-5. The change takes effect on the **next nightly run (3:50 AM)**.
+5. The change takes effect on the **next nightly run (3:11 AM ET)**.
 
 Good to know:
 
