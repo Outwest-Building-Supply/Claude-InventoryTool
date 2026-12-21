@@ -15,7 +15,7 @@ const ORDER_COLUMNS =
   'run_id,line_num,yard,section,buyer_sheet,supplier_code,item_code,on_hand,allocated,on_order,transfers_in,transfers_out,suggested_qty,unit_cost,ext_cost,applied_rules,flags,explanation';
 const ARTIFACT_COLUMNS = 'run_id,file_name,artifact_type,buyer_sheet,storage_bucket,storage_path,byte_size,sha256,created_at';
 
-function serviceClient(): SupabaseClient {
+export function serviceClient(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
   return createClient(url, key, {

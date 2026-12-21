@@ -1,13 +1,16 @@
 'use client';
 
 // Dashboard shell: header (title, freshness stamp, run / diff selector, user,
-// sign out) and the two views. All data comes from /api/planner/* (signed-in,
-// read-only); nothing is cached in the browser beyond this page's memory.
+// sign out) and the three views (Planner, Buyer sheets, Rules). Data comes
+// from /api/planner/* (signed-in, read-only) and /api/rules (signed-in;
+// edits for PLANNER_RULE_EDITORS only); nothing is cached in the browser
+// beyond this page's memory.
 
 import { createBrowserClient } from '@supabase/ssr';
 import { useEffect, useState } from 'react';
 import BuyerSheetsView from './BuyerSheetsView';
 import PlannerView from './PlannerView';
+import RulesView from './RulesView';
 import { fmtDateTime } from '@/lib/format.ts';
 import type { PlannerRun } from '@/lib/types.ts';
 
@@ -17,7 +20,7 @@ interface Props {
   supabaseAnonKey: string;
 }
 
-type Tab = 'planner' | 'sheets';
+type Tab = 'planner' | 'sheets' | 'rules';
 
 interface RunPayload {
   latest: PlannerRun | null;
@@ -155,10 +158,14 @@ export default function Dashboard({ email, supabaseUrl, supabaseAnonKey }: Props
         <button className="tab" role="tab" aria-selected={tab === 'sheets'} onClick={() => setTab('sheets')}>
           Buyer sheets
         </button>
+        <button className="tab" role="tab" aria-selected={tab === 'rules'} onClick={() => setTab('rules')}>
+          Rules
+        </button>
       </nav>
 
       {runId !== null && tab === 'planner' && <PlannerView runId={runId} prevRunId={prevRunId} />}
       {runId !== null && tab === 'sheets' && run && <BuyerSheetsView key={runId} run={run} />}
+      {tab === 'rules' && <RulesView />}
     </main>
   );
 }

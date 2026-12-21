@@ -5,6 +5,11 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  // PR #36: the Rules tab reads rules/rule_inventory.csv (read-only process
+  // rules) at run time, so bundle it with the /api/rules function.
+  outputFileTracingIncludes: {
+    '/api/rules': ['./rules/rule_inventory.csv'],
+  },
   async headers() {
     return [
       {

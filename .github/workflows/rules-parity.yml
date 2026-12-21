@@ -1,0 +1,29 @@
+name: rules-parity
+
+# PR #36: manual, read-only check that the 16 public.rules_* tables in
+# Supabase match rules/*.csv (scripts/check_rules_parity.py). GET requests
+# only; prints table names, counts and PASS/FAIL, never row values or keys.
+# Exit 1 (red) on any difference. After rules are edited in the dashboard's
+# Rules tab a difference is expected until the CSVs are brought in step.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Rules parity (Supabase vs rules/*.csv, read-only)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/check_rules_parity.py
