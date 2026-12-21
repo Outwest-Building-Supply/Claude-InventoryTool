@@ -64,8 +64,9 @@ MAX_ANSWERS_PATH = os.path.join(MIGRATIONS, '20261214000000_max_answers.sql')
 Q18_NOTES_FIX_PATH = os.path.join(MIGRATIONS, '20261215000000_q18_notes_fix.sql')
 RULES_DELTA_1215_PATH = os.path.join(MIGRATIONS, '20261215000001_rules_delta.sql')
 RULES_DELTA_1217_PATH = os.path.join(MIGRATIONS, '20261215000002_rules_delta.sql')
+RULES_DELTA_PAIRS_PATH = os.path.join(MIGRATIONS, '20261217000002_rules_delta.sql')
 # The write target: a new, not yet applied delta. Never an applied file.
-DELTA_PATH = os.path.join(MIGRATIONS, '20261217000002_rules_delta.sql')
+DELTA_PATH = os.path.join(MIGRATIONS, '20261221000002_rules_delta_max_dec21.sql')
 # sha256 of the seed as applied to production on 2026-12-11. Never change it.
 SEED_SHA256 = 'b3101477baffd52be0d48d1d9d75fcc05b45348a385ddf773d8db3eed014b8e3'
 # sha256 of 20261214000000_max_answers.sql as applied to production. Never change it.
@@ -76,6 +77,9 @@ Q18_NOTES_FIX_SHA256 = '51890649027834e27e6bfe11b09cced32d30b4cd6a64403ae3e3b3ed
 RULES_DELTA_1215_SHA256 = '8064bd06deddc0883aca73c019500e4d9c7cec3c640a4b1ee0c9db98ee7149b4'
 # sha256 of 20261215000002_rules_delta.sql (Max's 2026-12-17 SK0238 hold fix) as applied to production on 2026-12-17. Never change it.
 RULES_DELTA_1217_SHA256 = 'db8b9344fb702f8d9a40a67fa5ec27390da2049417e128700fbd8903b73fe441'
+# sha256 of 20261217000002_rules_delta.sql (pairs.txt history merges HM0056..HM0118) as applied to
+# production (checked with supabase migration list --linked, 2026-12-21). Never change it.
+RULES_DELTA_PAIRS_SHA256 = 'abc2265ecafdd691f434768eaef4bf80f76753d76665c7ed7437431536afc8be'
 # Applied deltas, in apply order: (path, pinned sha256). Their generated data is replayed by baseline().
 # When DELTA_PATH is applied, append it here with its sha256 and point DELTA_PATH at a new file.
 APPLIED_DELTAS = [
@@ -83,6 +87,7 @@ APPLIED_DELTAS = [
     (Q18_NOTES_FIX_PATH, Q18_NOTES_FIX_SHA256),
     (RULES_DELTA_1215_PATH, RULES_DELTA_1215_SHA256),
     (RULES_DELTA_1217_PATH, RULES_DELTA_1217_SHA256),
+    (RULES_DELTA_PAIRS_PATH, RULES_DELTA_PAIRS_SHA256),
 ]
 REPO_ONLY = {'rule_inventory'}
 BATCH = 200

@@ -25,8 +25,9 @@ MAX_ANSWERS = os.path.join(ROOT, 'supabase', 'migrations', '20261214000000_max_a
 Q18_FIX = os.path.join(ROOT, 'supabase', 'migrations', '20261215000000_q18_notes_fix.sql')      # applied, frozen
 RULES_DELTA_1215 = os.path.join(ROOT, 'supabase', 'migrations', '20261215000001_rules_delta.sql')   # applied, frozen
 RULES_DELTA_1217 = os.path.join(ROOT, 'supabase', 'migrations', '20261215000002_rules_delta.sql')   # applied, frozen
-NEW_DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261217000002_rules_delta.sql')     # write target (may not exist)
-APPLIED_DELTAS = [MAX_ANSWERS, Q18_FIX, RULES_DELTA_1215, RULES_DELTA_1217]   # applied data deltas on top of the seed, in apply order
+RULES_DELTA_PAIRS = os.path.join(ROOT, 'supabase', 'migrations', '20261217000002_rules_delta.sql')   # applied, frozen
+NEW_DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261221000002_rules_delta_max_dec21.sql')     # write target (may not exist)
+APPLIED_DELTAS = [MAX_ANSWERS, Q18_FIX, RULES_DELTA_1215, RULES_DELTA_1217, RULES_DELTA_PAIRS]   # applied data deltas on top of the seed, in apply order
 # Data deltas on top of the seed, in apply order (the new delta only once it has been written).
 DELTAS = APPLIED_DELTAS + ([NEW_DELTA] if os.path.exists(NEW_DELTA) else [])
 RULES_MIGRATIONS = [MIGRATION] + DELTAS   # schema, in apply order
@@ -41,7 +42,7 @@ REQUIRED_NONBLANK = ['source_file', 'source_ref', 'said_by', 'source_date', 'sta
 # outside load is still missing, never used. retired: kept for history, never used.
 STATUSES = {'active', 'open_question', 'pending', 'retired'}
 WITH_Q = {'open_question', 'pending'}
-LATEST_DATE = dt.date(2026, 12, 17)   # Max's answers (12/14) and his follow-up reply (12/15)
+LATEST_DATE = dt.date(2026, 12, 21)   # Max's answers (12/14), follow-ups (12/15, 12/17) and his 12/21 order sheet review
 # 2026-12-14: the answers to the 22 questions. 2026-12-15: Max's follow-up reply; each of its answers
 # cites the original question it follows up. 2026-12-17: Max's rules of that day (SK0238 re-tagged
 # to a hold, rule 4), citing the question it follows up (Q18).
@@ -302,10 +303,13 @@ class RulesTablesTest(unittest.TestCase):
                          'the applied 20261215000001 rules_delta migration changed')
         self.assertEqual(mod.seed_sha256(read(RULES_DELTA_1217)), mod.RULES_DELTA_1217_SHA256,
                          'the applied 20261215000002 rules_delta migration changed')
+        self.assertEqual(mod.seed_sha256(read(RULES_DELTA_PAIRS)), mod.RULES_DELTA_PAIRS_SHA256,
+                         'the applied 20261217000002 rules_delta migration changed')
         self.assertEqual(mod.APPLIED_DELTAS, [(MAX_ANSWERS, mod.MAX_ANSWERS_SHA256),
                                               (Q18_FIX, mod.Q18_NOTES_FIX_SHA256),
                                               (RULES_DELTA_1215, mod.RULES_DELTA_1215_SHA256),
-                                              (RULES_DELTA_1217, mod.RULES_DELTA_1217_SHA256)])
+                                              (RULES_DELTA_1217, mod.RULES_DELTA_1217_SHA256),
+                                              (RULES_DELTA_PAIRS, mod.RULES_DELTA_PAIRS_SHA256)])
         self.assertEqual(mod.applied_files(), [(SEED, mod.SEED_SHA256)] + mod.APPLIED_DELTAS)
         self.assertEqual(mod.DELTA_PATH, NEW_DELTA)
         self.assertNotIn(mod.DELTA_PATH, [p for p, _ in mod.applied_files()])

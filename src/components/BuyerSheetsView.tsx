@@ -21,11 +21,12 @@ const SECTION_BADGE: Record<Section, string> = { ready_po: 'good', ready_transfe
 const EXPLAIN_LISTS: [keyof OrderLine['explanation'], string][] = [
   ['reasons', 'Why this quantity'],
   ['check_reasons', 'Why it needs a check'],
+  ['hold_reasons', 'Why it is on hold (vendor minimum)'],
   ['decisions', 'Decisions it waits on'],
   ['open', 'Open items'],
   ['route_notes', 'Routing notes'],
 ];
-const EXPLAIN_SKIP = new Set(['reasons', 'check_reasons', 'decisions', 'open', 'route_notes', 'description']);
+const EXPLAIN_SKIP = new Set(['reasons', 'check_reasons', 'hold_reasons', 'decisions', 'open', 'route_notes', 'description']);
 
 async function getJson<T>(url: string): Promise<T | null> {
   const r = await fetch(url, { cache: 'no-store' });

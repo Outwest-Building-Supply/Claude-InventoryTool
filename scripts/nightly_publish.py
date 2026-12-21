@@ -28,6 +28,10 @@ What a live run does:
    run to 'passed' with its counts.
 6. Any failure after the planner_run row exists sets it to 'failed' with a
    note holding the stage and the error type / HTTP status only; exit 1.
+7. Blocking checks (Max 2026-12-21): if any buyer-sheet section failed a
+   blocking check, the rows and files are still written (for review) but the
+   run is set to 'failed' with a counts-only note, never 'passed'; exit 1. A
+   dry run with a blocked section reports FAIL and exits 1.
 
 Engine config (hub departments and so on): --engine-config FILE (outside the
 repository) or the environment variable PLANNER_ENGINE_CONFIG_JSON. Given:
@@ -394,6 +398,14 @@ def _publish(db, night_id, run_date, engine_mode, data, out_dir, engine_cfg, env
         if arts:
             db.insert('planner_sheet_artifacts', arts)
         stage = 'planner_run'
+        n_blocked, n_sheets = P.blocked_sections(built.result)
+        if n_blocked:
+            note = P.blocked_note(n_blocked, n_sheets)
+            db.update_by_id('planner_run', run_id, dict(counts, status='failed',
+                                                        finished_at=_now(), note=note))
+            out.append(f'Planner run {run_id} status=failed FAIL; night={night_id} '
+                       f'engine_mode={engine_mode}; {note}; {counts_text(counts, arts)}')
+            return 1
         note = f"published: {counts['sheet_count']} sheets, {len(arts)} files"
         db.update_by_id('planner_run', run_id, dict(counts, status='passed', finished_at=_now(),
                                                     note=note))
@@ -535,8 +547,8 @@ def _build_or_publish(dry_run, db, night_id, run_date, engine_mode, data, out_di
     """The dry-run build, or the live publish. Runs inside rules_override()."""
     if dry_run:
         try:
-            _mm, _l, arts, counts = payloads(build(data, out_dir, run_date, engine_cfg),
-                                             out_dir, 0)
+            built = build(data, out_dir, run_date, engine_cfg)
+            _mm, _l, arts, counts = payloads(built, out_dir, 0)
         except (PipelineNotBuilt, P.PublishError) as e:
             out.append(f'Dry run FAIL: night={night_id} engine_mode={engine_mode}; '
                        f'nothing written to Supabase ({type(e).__name__})')
@@ -545,6 +557,12 @@ def _build_or_publish(dry_run, db, night_id, run_date, engine_mode, data, out_di
         except Exception as e:  # noqa: BLE001
             out.append(f'Dry run FAIL: night={night_id} engine_mode={engine_mode}; '
                        f'build error {type(e).__name__}')
+            return 1
+        n_blocked, n_sheets = P.blocked_sections(built.result)
+        if n_blocked:
+            out.append(f'Dry run FAIL: night={night_id} engine_mode={engine_mode}; '
+                       f'{P.blocked_note(n_blocked, n_sheets)}; {counts_text(counts, arts)}; '
+                       f'nothing written to Supabase')
             return 1
         out.append(f'Dry run PASS: night={night_id} engine_mode={engine_mode}; '
                    f'{counts_text(counts, arts)}; nothing written to Supabase')

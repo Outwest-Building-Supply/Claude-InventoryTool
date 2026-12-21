@@ -75,13 +75,18 @@ DATASETS = {
                           "'linked_type', 'saved', 'qty_in_po_unit', 'keep_on_order')"),
     'planner_minmax': ("planner.html min/max (planner/planner_minmax.py; RULES.md 1.6)",
                        "{'yard', 'item', 'min', 'max', 'stock', 'source', 'figures'?}"),
+    # Open vendor stock POs with their supplier (Max 2026-12-21): SV 846 rows
+    # that carry a Supplier column, plus SV 908 Customer PO = N lines when 908
+    # has one (open_stock_pos_from_staging). Notes only: never changes a number.
+    'open_stock_pos': ('SV 846 / SV 908 open stock POs with supplier',
+                       "{'po', 'yard', 'item', 'supplier', 'source'}"),
 }
 # Optional datasets: absent means "not given" (not listed as missing), and the
 # builder behaves exactly as it did before they existed.
-OPTIONAL = ('planner_minmax',)
+OPTIONAL = ('planner_minmax', 'open_stock_pos')
 # An empty list from a SmartView means the pull is missing (a passed night
 # never has an empty view). An empty customer PO list is a real answer: none.
-EMPTY_ALLOWED = ('customer_po_lines', 'planner_minmax')
+EMPTY_ALLOWED = ('customer_po_lines', 'planner_minmax', 'open_stock_pos')
 
 # How staging rows (bistrack_sv<ID>.data, keyed by BisTrack header) map to
 # datasets. Headers for 893 and 837 are the ones recorded in
@@ -228,6 +233,11 @@ def inputs_from_staging(latest_good_night, staging, yards, column_maps=None, loa
                     out.append(rec)
     counts = {}
     rows908 = optional_view_rows(SV908, staging, night, load_log, notes)
+    stock_pos = open_stock_pos_from_staging(
+        sorted((r for r in _staging_rows(staging, 846) if r.get('night_id') == night),
+               key=lambda r: r.get('row_num', 0)), rows908, yards)
+    if stock_pos is not None:
+        datasets['open_stock_pos'] = stock_pos
     if rows908 is not None:
         lines, c908, why = customer_po_lines_from_sv908(rows908, yards)
         counts['sv908'] = c908
@@ -245,6 +255,65 @@ def inputs_from_staging(latest_good_night, staging, yards, column_maps=None, loa
 # ---------------------------------------------------------------------------
 # Optional SmartViews (907, 908): used only when their load passed that night
 # ---------------------------------------------------------------------------
+
+# Open vendor stock POs (Max 2026-12-21): which yard already has an open stock
+# PO with a supplier. Optional headers: rows of a view without a Supplier
+# column give nothing (the dataset is left out, never guessed).
+OPEN_PO_SUPPLIER = 'Supplier'
+OPEN_PO_STATUS = 'PO Status'
+OPEN_PO_TYPE = 'PO Type'
+# PO statuses that are not open (anything else counts as open).
+OPEN_PO_CLOSED_STATUSES = ('complete', 'completed', 'closed', 'cancelled', 'canceled', 'received')
+# PO types that are vendor stock orders (a row with no PO Type column counts).
+OPEN_PO_STOCK_TYPES = ('stock', 'stock call off')
+
+
+def _open_stock_po(d, yard, source):
+    supplier = str(d.get(OPEN_PO_SUPPLIER) or '').strip()
+    po = str(d.get('PO Number') or '').strip()
+    item = str(d.get('Product Code') or '').strip()
+    if not supplier or not po or _is_saved_po(po) or yard is None:
+        return None
+    status = str(d.get(OPEN_PO_STATUS) or '').strip().lower()
+    if status in OPEN_PO_CLOSED_STATUSES:
+        return None
+    ptype = d.get(OPEN_PO_TYPE)
+    if ptype is not None and str(ptype).strip().lower() not in OPEN_PO_STOCK_TYPES:
+        return None
+    return {'po': po, 'yard': yard, 'item': item, 'supplier': supplier, 'source': source}
+
+
+def open_stock_pos_from_staging(rows846, rows908, yards):
+    """Open vendor stock POs with their supplier: SV 846 rows (Branch ID) and
+    SV 908 Customer PO = N rows (Branch ID, else Branch Code), one row per
+    (po, yard, item). Rows with no Supplier, no PO number (or a Saved PO 0), a
+    closed status or a non-stock PO Type are left out. None when neither view
+    has a Supplier column (the dataset stays not given)."""
+    active = [y for y in yards if R.is_active(y)]
+    by_branch = {_branch_key(y.get('branch_id')): y['yard'] for y in active
+                 if _branch_key(y.get('branch_id'))}
+    by_code = {str(y['yard_code']).strip(): y['yard'] for y in active}
+    seen, out, any_supplier = set(), [], False
+    for sv, rows in ((846, rows846 or []), (908, rows908 or [])):
+        for r in rows:
+            d = r.get('data') or {}
+            if OPEN_PO_SUPPLIER not in d:
+                continue
+            any_supplier = True
+            if sv == 908 and _yes_no(d.get(SV908_COLUMNS['customer_po'])) is not False:
+                continue
+            if 'Branch ID' in d:
+                yard = by_branch.get(_branch_key(d.get('Branch ID')))
+            else:
+                yard = by_code.get(str(d.get('Branch Code') or '').strip())
+            rec = _open_stock_po(d, yard, f'SV {sv}')
+            if rec is None:
+                continue
+            key = (rec['po'], rec['yard'], rec['item'])
+            if key not in seen:
+                seen.add(key)
+                out.append(rec)
+    return out if any_supplier else None
 
 SV907 = 907
 SV908 = 908
@@ -771,6 +840,7 @@ class DraftLine:
     from_yard: str = ''        # transfer_sense, pack_size (kind), hub_items (to_yard)
     vendor_rule: str = ''      # vendor_minimum (vendor_minimums.rule_id)
     amount: float = None       # vendor_minimum ($ minimums)
+    counted: float = None      # vendor_minimum (the line in the rule's unit, converted by the caller)
     description: str = ''      # pack_size (desc_regex rows)
     stock_used: float = None   # free_stock (the stock figure the sheet relied on)
     network_supply: float = None  # transfers_not_stock (the network supply the sheet shows)
@@ -1085,13 +1155,16 @@ def _run_vendor_minimum(sheet, inputs, rules, out, covered, state):
                 'qty': ln.qty, 'unit': ln.unit}
         if ln.amount is not None:
             line['amount'] = ln.amount
+        if ln.counted is not None:
+            line['counted'] = ln.counted
         order_lines.append(line)
         used.append(i)
     if not order_lines:
         state['_why_not_run'] = 'no PO line carries a vendor_rule'
         return False
     out.add_result(C.check_vendor_minimum(order_lines, rules['vendor_minimums'],
-                                          rules['item_weights']), used)
+                                          rules['item_weights'],
+                                          rules.get('jm_truck_factors', [])), used)
     return True
 
 

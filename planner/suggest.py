@@ -64,6 +64,10 @@ Recorded rules it follows (sources in brackets):
 - Transfers: the receiving yard must have sold the item in 12 months; the
   sender stays at or above its min and ships only free stock, in whole packs.
   Durango is a last-resort sender. [RULES.md 3.8, 10.10, 10.11]
+- POs: no 12-month sales at the yard (merged history counted) gives 0, like
+  transfers, except a hub row, a never-out item or an item with an active
+  min/max override (flagged). A missing sales row is not read as zero.
+  [Max 2026-12-21]
 - Never-out items: network supply (planner/plan.py plan_item) is shown and
   the run-out test is flagged as not built. [never_out.csv]
 
@@ -678,6 +682,27 @@ def suggest(request, data, rules):
             out.flag(f"{no['rule_id']} never-out: network supply {plan['network_supply']} (free + open "
                      f'POs; transfers add nothing). The run-out test against company demand over '
                      f'lead time + 2 weeks is not built (lead time and company demand not in the data)')
+
+    # 4b. POs: no 12-month sales at the yard, no PO (Max 2026-12-21; the same
+    # test transfers use, RULES.md 3.8). Merged sales count (sheet.py
+    # apply_history_merges, or the decided merges added here). Not applied to a
+    # hub row (it orders for its spokes), a never-out item, or an item with an
+    # active min/max override (a person set that number; flagged). A missing
+    # sales row is never read as zero: the test is simply not made.
+    if kind == PO and not hub_row and not out.no_number:
+        srow = next((r for r in (data.get('sales_12m') or [])
+                     if r['yard'] == yard and r['item'] == item), None)
+        never = any(R.is_active(no) and no['item'] == item for no in rules.get('never_out', []))
+        if srow is not None and (srow.get('sold_12m') or 0) <= 0 and not never:
+            sold = _sales_12m(data, item, yard, rules, out)
+            if sold is not None and sold <= 0 and not out.no_number:
+                if has_override:
+                    out.flag(f'{yard} sold no {item} in 12 months; the active min/max override '
+                             f'is used, so the zero-sales skip is not applied (Max 2026-12-21)')
+                else:
+                    out.use('', f'{yard} sold no {item} in 12 months: no PO (Max 2026-12-21; '
+                                f'as transfers, RULES.md 3.8)')
+                    return out.finish(0, 'zero')
 
     # 5. Transfers: receiving yard sold it; sender min/max and free stock.
     spare = None
