@@ -106,7 +106,7 @@ _LINE_UNITS = {
     'pails': 'pail', 'bag': 'bag', 'bags': 'bag', 'sheet': 'sheet', 'sheets': 'sheet',
     'panel': 'panel', 'panels': 'panel', 'bundle': 'bundle', 'bundles': 'bundle',
     'unit': 'stock unit', 'each': 'stock unit', 'ea': 'stock unit',
-    'stock unit': 'stock unit',
+    'stock unit': 'stock unit', 'pct': 'pct', '%': 'pct',
 }
 _TOTAL_MIN_TYPES = ('full_truck_min', 'min_delivered', 'min_order', 'full_container', 'full_truck')
 _PER_ITEM_MIN_TYPES = ('pack_min',)
@@ -146,13 +146,30 @@ def _line_weight(line, weights):
     return None
 
 
-def check_vendor_minimum(order_lines, vendor_minimums, item_weights):
+def jm_truck_pct(item, jm_truck_factors):
+    """Percent of a JM truck one stock unit of item fills
+    (jm_truck_factors.pct_of_truck_per_unit), or None (no single active row)."""
+    rows = [r for r in jm_truck_factors or () if R.is_active(r)
+            and str(r.get('item', '')).strip().upper() == str(item).strip().upper()]
+    vals = {R.number(r.get('pct_of_truck_per_unit')) for r in rows}
+    vals.discard(None)
+    return next(iter(vals)) if len(vals) == 1 else None
+
+
+def check_vendor_minimum(order_lines, vendor_minimums, item_weights, jm_truck_factors=None):
     """Block any vendor truck/order under its minimum (vendor_minimums.csv).
     Count only what counts (what_counts / what_doesnt_count), weigh lb
-    minimums with item_weights.csv. values['totals'][rule_id] = counted total
-    (key (rule_id, yard) when the minimum is per yard).
+    minimums with item_weights.csv, and count % of a truck minimums (VM0018,
+    Johns Manville) as qty x jm_truck_factors.pct_of_truck_per_unit.
+    values['totals'][rule_id] = counted total (key (rule_id, yard) when the
+    minimum is per yard).
 
-    order_lines: [{'vendor_rule', 'item', 'yard', 'qty', 'unit', 'amount'?}]."""
+    order_lines: [{'vendor_rule', 'item', 'yard', 'qty', 'unit', 'amount'?,
+    'counted'?}]. 'counted' is the line already converted to the rule's unit
+    by the caller (planner/order_sheets.py: weights per carton through pack
+    sizes, pallets through pallet_qty); it wins over the other ways.
+    jm_truck_factors: rows of rules/jm_truck_factors.csv; None loads the table
+    only when a % line needs it (existing callers are unchanged)."""
     result = CheckResult('vendor_minimum')
     by_id = {r['rule_id']: r for r in vendor_minimums}
     totals, counted, incomplete = {}, {}, set()
@@ -189,7 +206,19 @@ def check_vendor_minimum(order_lines, vendor_minimums, item_weights):
         kind = _rule_unit(rule)
         per_yard = 'per yard' in (rule.get('unit') or '').lower()
         key = (rid, yard) if per_yard else rid
-        if kind == 'lb':
+        if line.get('counted') is not None:
+            amount = line['counted']
+        elif kind == 'pct' and _LINE_UNITS.get((line.get('unit') or '').lower()) != 'pct':
+            if jm_truck_factors is None:
+                jm_truck_factors = R.load_table('jm_truck_factors')
+            pct = jm_truck_pct(item, jm_truck_factors)
+            if pct is None:
+                incomplete.add(key)
+                result.add(FLAG, item, yard, f'no single active jm_truck_factors row for {item}; '
+                           f'{rid} total is missing this line', rule_id=rid)
+                continue
+            amount = line['qty'] * pct
+        elif kind == 'lb':
             weight = _line_weight(line, item_weights)
             if weight is None:
                 incomplete.add(key)

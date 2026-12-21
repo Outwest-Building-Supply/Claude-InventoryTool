@@ -397,7 +397,8 @@ def run_pipeline(data, out, run_date=None, *, planner_html=None, planner_packs=N
     for s in summ['sheets']:
         blocked = f" BLOCKED: {', '.join(s['blocked_sections'])}" if s['blocked_sections'] else ''
         log(f"{s['file']}: po_lines={s['po_lines']} transfer_lines={s['transfer_lines']} "
-            f"check_lines={s['check_lines']} po_dollars={s['po_dollars']:.0f} "
+            f"check_lines={s['check_lines']} hold_lines={s['hold_lines']} "
+            f"po_dollars={s['po_dollars']:.0f} "
             f"po_costed={s['po_lines_costed']} po_no_cost={s['po_lines_no_cost']}{blocked}")
     log('not on a sheet: ' + ', '.join(f'{k}={v}' for k, v in summ['not_on_sheets'].items()))
     log(f'{len(names)} order sheets in {out}')

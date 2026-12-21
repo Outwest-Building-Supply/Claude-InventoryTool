@@ -249,7 +249,7 @@ class TestPoTotals(unittest.TestCase):
 
     def test_po_total_is_only_the_counted_po_lines(self):
         res = self.build({ITEM: {'unit_cost_by_yard': {self.y: 2.5}}})
-        po = [ln for bs in res.sheets for ln in bs.lines() if ln.kind == 'po' and not ln.in_check]
+        po = [ln for bs in res.sheets for ln in bs.lines() if ln.kind == 'po' and ln.ready]   # not check or hold
         self.assertEqual(self.summary_totals(res),
                          (round(sum(ln.line_amount or 0 for ln in po), 2),
                           sum(1 for ln in po if ln.line_amount is not None),

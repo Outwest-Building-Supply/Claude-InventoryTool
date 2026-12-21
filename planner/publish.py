@@ -231,8 +231,8 @@ def section_for(line):
     s = line.suggestion or {}
     if line.in_check:
         return 'check'
-    if s.get('status') == 'hold':
-        return 'hold'
+    if getattr(line, 'on_hold', False) or s.get('status') == 'hold':
+        return 'hold'   # under a vendor minimum (Max 2026-12-21), never a ready PO
     return 'ready_transfer' if line.kind == 'transfer' else 'ready_po'
 
 
@@ -253,7 +253,9 @@ def build_order_lines(run_id, sheets_or_lines):
             'hub_on_hand': ln.hub_on_hand, 'category': ln.category or None,
             'line_category': ln.line_category or None, 'seller': ln.seller or None,
             'vendor_rule': ln.vendor_rule or None, 'description': ln.description or None,
-            'check_reasons': list(ln.check_reasons), 'reasons': list(s.get('reasons') or []),
+            'check_reasons': list(ln.check_reasons),
+            'hold_reasons': list(getattr(ln, 'hold_reasons', None) or []),
+            'reasons': list(s.get('reasons') or []),
             'open': list(s.get('open') or []), 'decisions': list(s.get('decisions') or []),
             'route_notes': list(rt.notes), 'position': f.get('position'),
         }
@@ -394,6 +396,23 @@ def validate_publish_payload(minmax_rows, order_lines, artifacts):
     if problems:
         raise PublishError('payload not valid: ' + '; '.join(problems))
     return summary_counts(minmax_rows, order_lines, artifacts)
+
+
+def blocked_sections(result):
+    """(blocked sections, sheets with one) of an OrderSheets result: sections
+    where a check BLOCKed (planner/order_sheets.py moves their lines to "Check
+    before ordering"). Counts only. A run with any is never published as
+    passed (Max 2026-12-21)."""
+    sheets = [bs for bs in getattr(result, 'sheets', None) or ()
+              if any(sec.get('blocked') for sec in getattr(bs, 'sections', ()) or ())]
+    n = sum(1 for bs in sheets for sec in bs.sections if sec.get('blocked'))
+    return n, len(sheets)
+
+
+def blocked_note(n_sections, n_sheets):
+    """planner_run.note for a blocked run (counts only)."""
+    return (f'blocked: {n_sections} section(s) on {n_sheets} sheet(s) failed a blocking check; '
+            f'rows and files written for review, not marked passed')
 
 
 def summary_counts(minmax_rows, order_lines, artifacts):

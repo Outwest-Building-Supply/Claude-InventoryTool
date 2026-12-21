@@ -17,6 +17,7 @@ import tempfile
 import threading
 import unittest
 import urllib.parse
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -392,7 +393,18 @@ class TestPayloads(unittest.TestCase):
 
 class PublishBase(unittest.TestCase):
 
+    # The made-up staging night builds a hub sheet whose section is blocked by
+    # the rules themselves (GJ hub min/max reference lines for CertainTeed
+    # items vs HB0048 / HB0049, no stock rows for some). These tests are about
+    # reads, writes and counts, so the blocking-check gate (Max 2026-12-21) is
+    # stubbed to "nothing blocked"; TestBlockedGate runs it for real.
+    gate_open = True
+
     def setUp(self):
+        if self.gate_open:
+            patcher = mock.patch.object(P, 'blocked_sections', return_value=(0, 0))
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.db = FakeSupabase()
         self.addCleanup(self.db.close)
         d = tempfile.TemporaryDirectory()
@@ -681,6 +693,52 @@ class TestLivePublish(PublishBase):
         self.assertEqual(code, 1)
         self.assertIn('could not start the planner run', out)
         self.assertEqual([w['table'] for w in self.db.writes()], ['planner_run'])
+
+
+class TestBlockedGate(PublishBase):
+    """Max 2026-12-21: a night whose buyer sheets have a blocked section is
+    never published as passed."""
+
+    gate_open = False
+
+    def test_fixture_night_is_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = NP.build(staging_input(), d, RUN, None)
+        n, sheets = P.blocked_sections(run.result)
+        self.assertGreater(n, 0)
+        self.assertGreater(sheets, 0)
+
+    def test_live_blocked_run_marked_failed_not_passed(self):
+        code, out, err = self.run_main(['--run-date', RUN])
+        self.assertEqual(code, 1)
+        run = self.db.runs[1]
+        self.assertEqual(run['status'], 'failed')
+        self.assertTrue(run['finished_at'])
+        self.assertRegex(run['note'], r'^blocked: \d+ section\(s\) on \d+ sheet\(s\) failed a '
+                                      r'blocking check; rows and files written for review, not '
+                                      r'marked passed$')
+        # Rows and files are written for review; the run is never set to passed.
+        self.assertNotIn('passed', [w['body'].get('status') for w in self.db.writes()
+                                    if w['table'] == 'planner_run' and w['method'] == 'PATCH'])
+        self.assertTrue(self.db.tables.get('planner_order_lines'))
+        self.assertIn('status=failed FAIL', out)
+        self.assertNotIn('PASS', out)
+
+    def test_dry_run_blocked_fails(self):
+        code, out, _err = self.run_main(['--dry-run', '--staging-json', self.staging_path,
+                                         '--run-date', RUN], env=self.env(creds=False))
+        self.assertEqual(code, 1)
+        self.assertIn('Dry run FAIL', out)
+        self.assertIn('blocking check', out)
+        self.assertEqual(self.db.writes(), [])
+
+    def test_blocked_sections_counts(self):
+        a = BuyerSheet('A', 'A', 'a', sections=[{'section': 'vendor_order', 'blocked': True},
+                                               {'section': 'transfer', 'blocked': False}])
+        b = BuyerSheet('B', 'B', 'b', sections=[{'section': 'hub', 'blocked': True}])
+        c = BuyerSheet('C', 'C', 'c', sections=[{'section': 'transfer', 'blocked': False}])
+        self.assertEqual(P.blocked_sections(OrderSheets('2026-01-01', 'x', sheets=[a, b, c])), (2, 2))
+        self.assertEqual(P.blocked_sections(OrderSheets('2026-01-01', 'x', sheets=[c])), (0, 0))
 
 
 # ---------------------------------------------------------------------------

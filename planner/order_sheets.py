@@ -77,10 +77,30 @@ Nothing here makes drafts.json, an email draft or sends anything.
    flags. The hub sheet also carries a "GJ hub min/max" tab with every agreed
    GJ hub default (error 11, check_gj_hub_minmax).
 
+4. Vendor minimums (Max 2026-12-21). Each ready PO line is matched to its
+   order-level vendor_minimums rule (VENDOR_GROUPS: ToolPro, Prime Source
+   weekly, Grabber, USG tile and grid, CertainTeed tile and grid, Johns
+   Manville, Georgia-Pacific). Lines are grouped per (rule, yard) and counted
+   in the rule's unit ($ = suggested x unit cost; % of a JM truck through
+   jm_truck_factors; lb through item_weights; sheets / cartons as stock
+   units). A group under its minimum is HOLD, never a ready PO: its lines go
+   to the tab's "Hold" band with the group total vs the minimum. A G-P group
+   under a full truck first becomes a transfer from a yard over its max, else
+   it is held. A group that cannot be fully counted and is not already over
+   the minimum goes to "Check before ordering". The lines left on the ready
+   PO tab carry vendor_rule and their counted amount, so check_vendor_minimum
+   runs on them. Open vendor stock POs (open_stock_pos: SV 846 / SV 908 with a
+   Supplier column) at the same yard and supplier are named on the line.
+
+5. Hub sheets (ER0071 / ER0072): the hub work goes out as two workbooks:
+   insulation (POs, JM truck, insulation transfers; Kaleo + Hugh) and ACT /
+   grid plus the GJ hub transfers (Hugh, with the GJ hub min/max tab).
+
 The buyer's columns (Order / Send / Ordered / Sent) are always blank.
 """
 import copy
 import json
+import math
 import os
 import re
 from dataclasses import dataclass, field
@@ -89,10 +109,13 @@ from . import checks as C
 from . import rules as R
 from . import sheet as S
 from . import suggest as SG
+from .plan import free_stock
 from .suggest import suggest
 
 # Sheet keys that are not a person.
-HUB_SHEET = 'Hub'
+HUB_SHEET = 'Hub'                     # ACT / grid and GJ hub transfers, Hugh (ER0072)
+HUB_INSULATION = 'Hub-Insulation'     # insulation POs, JM truck, insulation transfers (ER0071)
+HUB_SHEETS = (HUB_SHEET, HUB_INSULATION)
 COLORISTS = 'Colorists'
 UNROUTED = 'Unrouted'
 
@@ -111,6 +134,37 @@ HUB_MINMAX_COVERS_ALL_YARDS = SG.GJ_BISTRACK_SOURCE_REFS
 NOT_JUDGED_NO_PLANNER = 'not judged: no active minmax override (no planner min/max)'
 NOT_JUDGED_NOT_IN_PLANNER = 'not judged: no override and not in planner.html'
 HOLD_COUNT = 'hold: temporary hold (one-time or until a date)'
+
+# Order-level vendor minimums matched to PO lines (Max 2026-12-21). Keyed by
+# vendor_minimums.rule_id; the minimum, unit and yards always come from the
+# rules table (a retired or edited row changes the behaviour, not this map).
+# How a line is matched (every key given must hold):
+#   'suppliers': words in the line's BisTrack supplier (whole words, any case);
+#   'descriptions': with 'suppliers', also matches when the BisTrack supplier is
+#            blank or a placeholder (NOSUP, e.g. "TO BE DETERMINED") and the item
+#            description holds one of these brand words (any case);
+#   'items': 'what_counts' (the code regex in what_counts) or
+#            'jm_truck_factors' (an active jm_truck_factors row for the item);
+#   'line_category': the line's category / hub group (lower case);
+#   'not_hub': never a line on a hub sheet (container items are not the weekly order).
+# 'name' is the vendor as the hold reason names it; 'transfer_fallback': under
+# the minimum, first look for a yard over its max (G-P full trucks).
+VENDOR_GROUPS = {
+    'VM0001': {'name': 'USG ACT tile', 'suppliers': ('USG', 'WESTERN INTERIOR'),
+               'line_category': ('act',)},
+    'VM0002': {'name': 'USG grid', 'suppliers': ('USG', 'WESTERN INTERIOR'),
+               'line_category': ('grid',)},
+    'VM0004': {'name': 'CertainTeed grid', 'items': 'what_counts'},
+    'VM0006': {'name': 'CertainTeed ACT tile', 'items': 'what_counts'},
+    'VM0018': {'name': 'Johns Manville', 'items': 'jm_truck_factors'},
+    'VM0032': {'name': 'ToolPro', 'suppliers': ('TOOLPRO', 'TOOL PRO')},
+    'VM0033': {'name': 'Prime Source', 'suppliers': ('PRIME SOURCE', 'PRIMESOURCE'),
+               'not_hub': True},
+    'VM0035': {'name': 'Grabber', 'suppliers': ('GRABBER',)},
+    'VM0036': {'name': 'Georgia-Pacific', 'suppliers': ('GEORGIA-PACIFIC', 'GEORGIA PACIFIC', 'G-P'),
+               'descriptions': ('DENSSHIELD', 'DENSGLASS', 'DENSARMOR', 'DENSELEMENT', 'TOUGHROCK'),
+               'transfer_fallback': True},
+}
 
 PO_HEADER = ['Item', 'Description', 'Seller', 'On hand', 'On order', 'Min', 'Max', 'Days left',
              'Suggested', 'Order', 'Pack', 'Note', 'Flag / reason', 'Line $', 'Ordered']
@@ -162,6 +216,8 @@ class OrderLine:
     pack: float = None
     hub_on_hand: float = None
     item_flags: list = field(default_factory=list)      # from item details (SV 907), see item_flags()
+    hold_reasons: list = field(default_factory=list)    # set: HOLD (vendor minimum), not a PO
+    counted: float = None      # the line in its vendor rule's unit (vendor minimum groups)
 
     @property
     def kind(self):
@@ -170,6 +226,14 @@ class OrderLine:
     @property
     def in_check(self):
         return bool(self.check_reasons)
+
+    @property
+    def on_hold(self):
+        return bool(self.hold_reasons) and not self.in_check
+
+    @property
+    def ready(self):
+        return not self.in_check and not self.on_hold
 
     @property
     def line_amount(self):
@@ -185,6 +249,7 @@ class Tab:
     po: dict = field(default_factory=dict)      # vendor -> [OrderLine]
     xfer: dict = field(default_factory=dict)    # from yard -> [OrderLine]
     check: list = field(default_factory=list)
+    hold: list = field(default_factory=list)    # HOLD lines (vendor minimum), not a PO
 
 
 @dataclass
@@ -207,6 +272,7 @@ class BuyerSheet:
             for ls in t.xfer.values():
                 yield from ls
             yield from t.check
+            yield from t.hold
 
 
 @dataclass
@@ -433,9 +499,15 @@ class _Router:
         if not buyer:
             return self.unrouted(yard, 'transfer', problem, ids + bids, hub)
         if buyer in ('Hugh', 'Kaleo'):   # Glenwood xfer = HUGH-GW (ER0011, gen.py:344)
-            return Route(HUB_SHEET, f'{self.short(yard)} - Hugh + Kaleo', 'transfer', hub,
-                         ids + bids, notes)
+            return Route(self.hub_sheet(d, rows), f'{self.short(yard)} - Hugh + Kaleo', 'transfer',
+                         hub, ids + bids, notes)
         return Route(buyer, f'{self.short(yard)} - {buyer}', 'transfer', hub, ids + bids, notes)
+
+    @staticmethod
+    def hub_sheet(d, rows):
+        """ER0071 / ER0072: insulation goes on the insulation hub workbook
+        (Kaleo + Hugh); ACT, grid and the other hub transfers on Hugh's."""
+        return HUB_INSULATION if _is_insulation(d, rows) else HUB_SHEET
 
     def hub_tab(self, yard, d, rows):
         name = 'Hugh + Kaleo' if _is_insulation(d, rows) else 'Hugh'   # ER0071 / ER0072
@@ -464,7 +536,7 @@ class _Router:
             return self.unrouted(yard, 'po', f'hub_items role {etype[8:]!r} ({", ".join(ids)}) has '
                                  'no routing here', ids)
         if etype == 'direct':
-            return Route(HUB_SHEET, f'{self.short(yard)} - Kaleo (JM half truck)', 'po', '', ids,
+            return Route(HUB_INSULATION, f'{self.short(yard)} - Kaleo (JM half truck)', 'po', '', ids,
                          ['direct ship, not a GJ transfer (gen.py:338-341)'])
         if etype == 'pass_through':
             return Route(COLORISTS, f'{self.short(yard)} - Colorists', 'po', '', ids,
@@ -477,8 +549,8 @@ class _Router:
             if not hub_buyer:
                 return self.unrouted(yard, 'po', f'rides the {hub} order ({", ".join(ids)}) but '
                                      f'no {hub} buyer is found', ids)
-            sheet = HUB_SHEET if hub_buyer in ('Hugh', 'Kaleo') else hub_buyer
-            tab = self.hub_tab(hub, d, erows) if sheet == HUB_SHEET else f'{self.short(hub)} - {hub_buyer}'
+            sheet = self.hub_sheet(d, erows) if hub_buyer in ('Hugh', 'Kaleo') else hub_buyer
+            tab = self.hub_tab(hub, d, erows) if sheet in HUB_SHEETS else f'{self.short(hub)} - {hub_buyer}'
             return Route(sheet, tab, 'po', '', ids, [f'for {self.short(yard)}'],
                          f'{self.short(yard)} need rides the {self.short(hub)} order '
                          f'({", ".join(ids)}): {hub_buyer} adds this line\'s suggested quantity to '
@@ -506,7 +578,7 @@ class _Router:
                 notes.append(f'{", ".join(ids)} buyer column names {buyer_col}')
             return Route(COLORISTS, f'{self.short(yard)} - Colorists', 'po', '', ids, notes)
         if cat == 'hub' or buyer_col in ('Hugh', 'Kaleo'):
-            return Route(HUB_SHEET, self.hub_tab(yard, d, erows), 'po', '', ids,
+            return Route(self.hub_sheet(d, erows), self.hub_tab(yard, d, erows), 'po', '', ids,
                          [f'hub order ({", ".join(ids)})'])
         if buyer_col in self.people:
             return Route(buyer_col, f'{self.short(yard)} - {buyer_col}', 'po', '', ids,
@@ -551,7 +623,7 @@ def unit_cost(d, yard):
 
 
 def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_below_min=True,
-                       apply_history=True):
+                       apply_history=True, vendor_groups=None):
     """inputs: planner.sheet.SheetInputs (inputs_from_fixture / inputs_from_staging).
     apply_history (default True): the active, decided rules/history_merges.csv
     rows are applied to the 12-month sales first (planner/sheet.py
@@ -562,7 +634,8 @@ def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_belo
     (gen.py cat() key), 'hub_group' (ACT / grid / insulation / stucco, for hub
     items), 'unit_cost' (one cost for every yard), 'unit_cost_by_yard' {yard: cost}
     (wins over unit_cost), 'abc', 'vendor_rule'}}. A cost of zero or below is no
-    cost. run_date: ISO date."""
+    cost. run_date: ISO date. vendor_groups: the order-level vendor minimum
+    matchers (default VENDOR_GROUPS; tests pass their own)."""
     rules = rules if rules is not None else S.load_rules()
     out = OrderSheets(run_date, inputs.source)
     if inputs.refusal:
@@ -588,23 +661,301 @@ def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_belo
         else:
             _count(out.counts, 'not judged: active override, item not in the stock data (SV 894)')
 
+    groups = VENDOR_GROUPS if vendor_groups is None else vendor_groups
     lines = []
     for yard, item in sorted(keys):
         d = items.get(item) or {}
         line = _candidate(yard, item, d, router, data, rules, run_date, overrides,
-                          review_bistrack_below_min, out.counts)
+                          review_bistrack_below_min, out.counts, groups)
         if line is not None:
             lines.append(line)
+    apply_vendor_minimums(lines, items, rules, data, router, overrides, groups)
 
     by_sheet = {}
     for ln in lines:
         by_sheet.setdefault(ln.route.sheet, []).append(ln)
-    for key in sorted(by_sheet, key=lambda k: (k in (HUB_SHEET, COLORISTS, UNROUTED), k)):
+    for key in sorted(by_sheet, key=lambda k: (k in HUB_SHEETS + (COLORISTS, UNROUTED), k)):
         out.sheets.append(_build_one(key, by_sheet[key], data, rules, run_date, yards))
     if HUB_SHEET not in by_sheet:
         # The hub sheet always carries the GJ hub min/max (error 11), even with no lines.
         out.sheets.append(_build_one(HUB_SHEET, [], data, rules, run_date, yards))
     return out
+
+
+# ---------------------------------------------------------------------------
+# Vendor minimums: match, count, hold (Max 2026-12-21)
+# ---------------------------------------------------------------------------
+
+def _norm_supplier(s):
+    return ' '.join(re.sub(r'[^A-Z0-9-]+', ' ', str(s or '').upper()).split())
+
+
+def _supplier_has(supplier, words):
+    sup = _norm_supplier(supplier)
+    for w in words:
+        w = _norm_supplier(w)
+        if w and re.search(r'(?<![A-Z0-9])' + re.escape(w) + r'(?![A-Z0-9])', sup):
+            return True
+    return False
+
+
+def _description_brand(g, d):
+    """'descriptions' fallback: no real BisTrack supplier (blank or NOSUP) and
+    the description names one of the group's brand words (any case)."""
+    if _norm_supplier(d.get('vendor')) not in NOSUP:
+        return False
+    desc = str(d.get('description') or '').upper()
+    return any(w.upper() in desc for w in g.get('descriptions', ()))
+
+
+def _jm_item(item, rules):
+    key = str(item).strip().upper()
+    return any(R.is_active(r) and str(r.get('item', '')).strip().upper() == key
+               for r in rules.get('jm_truck_factors', []))
+
+
+def _group_matches(g, rule, item, d, line_cat, rules):
+    if ('suppliers' in g and not _supplier_has(d.get('vendor'), g['suppliers'])
+            and not _description_brand(g, d)):
+        return False
+    if g.get('items') == 'what_counts':
+        rx = C._counts_regex(rule)
+        if not rx or not re.search(rx, item):
+            return False
+    elif g.get('items') == 'jm_truck_factors' and not _jm_item(item, rules):
+        return False
+    if 'line_category' in g and (line_cat or '').strip().lower() not in g['line_category']:
+        return False
+    return not C._excluded_by_text(item, rule.get('what_doesnt_count'))
+
+
+def resolve_vendor_rule(yard, item, d, route, line_cat, rules, groups=None):
+    """(rule_id, problem): the one active order-level vendor_minimums rule a PO
+    line belongs to ('' when none). Two rules that both match are a conflict:
+    none is picked and problem says so (rule 11)."""
+    groups = VENDOR_GROUPS if groups is None else groups
+    by_id = {r['rule_id']: r for r in rules.get('vendor_minimums', [])}
+    hits = []
+    for rid in sorted(groups):
+        g, rule = groups[rid], by_id.get(rid)
+        if rule is None or not R.is_active(rule) or R.is_unusable_pending(rule):
+            continue
+        if not R.yard_in_scope(rule.get('applies_to_yards'), yard):
+            continue
+        if g.get('not_hub') and route.sheet in HUB_SHEETS:
+            continue
+        if _group_matches(g, rule, item, d, line_cat, rules):
+            hits.append(rid)
+    if len(hits) > 1:
+        return '', (f'vendor minimum rules {", ".join(hits)} all match {item} at {yard}; none '
+                    f'picked (rule 11), the vendor minimum is not applied')
+    return (hits[0] if hits else ''), ''
+
+
+def _pack_row(item, rules, units):
+    for r in sorted(rules.get('pack_sizes', []), key=lambda r: r['rule_id']):
+        if (R.is_active(r) and r.get('match_type') in ('code', 'code_regex')
+                and R.item_matches(r, item) and (r.get('pack_unit') or '').lower() in units):
+            return r
+    return None
+
+
+def _weight_per_stock_unit(item, rules):
+    """lb per stock unit: an item_weights row per stock unit, else a weight per
+    carton divided by the item's pack_sizes carton count. None: unknown."""
+    rows = [w for w in rules.get('item_weights', []) if R.is_active(w) and w['item'] == item]
+    for w in rows:
+        if (w.get('per_unit') or '').lower() in ('stock unit', 'unit', 'each', 'ea'):
+            return R.number(w['weight_lb'])
+    for w in rows:
+        if (w.get('per_unit') or '').lower() in ('ctn', 'carton', 'cartons'):
+            pk = _pack_row(item, rules, ('ctn', 'carton', 'cartons'))
+            per = R.number(pk.get('pack_qty')) if pk else None
+            if per:
+                return R.number(w['weight_lb']) / per
+    return None
+
+
+def _pallet_cartons(rule):
+    """'4 full pallets (= 80 cartons ...)': cartons per minimum unit, or None."""
+    m = re.search(r'=\s*([\d,]+)\s*cartons', rule.get('unit') or '')
+    lim = R.number(rule.get('minimum'))
+    if not m or not lim:
+        return None
+    return R.number(m.group(1).replace(',', '')) / lim
+
+
+def count_in_rule_unit(ln, rule, rules):
+    """(amount in the rule's unit, why not) for one PO line."""
+    kind, q = C._rule_unit(rule), ln.suggested
+    if kind == 'usd':
+        amt = ln.line_amount
+        return (amt, '') if amt is not None else (None, 'no unit cost')
+    if kind == 'pct':
+        pct = C.jm_truck_pct(ln.item, rules.get('jm_truck_factors', []))
+        return (q * pct, '') if pct is not None else (None, 'no single jm_truck_factors row')
+    if kind == 'lb':
+        w = _weight_per_stock_unit(ln.item, rules)
+        return (q * w, '') if w is not None else (None, 'no weight per stock unit')
+    if kind == 'pallet':
+        per = _pallet_cartons(rule)
+        pk = _pack_row(ln.item, rules, ('pallet', 'pallets'))
+        if pk and R.number(pk.get('pallet_qty')):
+            return q / R.number(pk['pallet_qty']), ''
+        return (q / per, '') if per else (None, 'no pallet size')
+    if kind in ('sheet', 'ctn', 'bag', 'pail', 'panel', 'bundle'):
+        return q, ''   # the stock unit is the rule's unit (sheets, cartons, bags ...)
+    return None, f"unit {rule.get('unit')!r} is not counted"
+
+
+def _fmt(n):
+    return f'{n:,.2f}' if isinstance(n, float) and not n.is_integer() else f'{n:,.0f}'
+
+
+def hold_reason(rule, name, total):
+    rid, lim, unit = rule['rule_id'], R.number(rule.get('minimum')), rule.get('unit') or ''
+    kind = C._rule_unit(rule)
+    if kind == 'usd':
+        if 'freight-paid' in unit:
+            return (f'HOLD: under {name} ${lim:,.0f} freight-paid minimum (${total:,.2f} total; '
+                    f'freight applies under ${lim:,.0f}; {rid})')
+        return f'HOLD: under {name} ${lim:,.0f} minimum (${total:,.2f} total; {rid})'
+    if kind == 'pct':
+        return (f'HOLD: {name} at {round(total):.0f}% of truck ({lim:.0f}% full truck required, '
+                f'{rid})')
+    if rule.get('limit_type') in ('full_truck_min', 'full_truck'):
+        return (f'HOLD: under {name} full-truck minimum ({_fmt(lim)} {unit}, {rid}); '
+                f'{_fmt(total)} on this order')
+    return f'HOLD: under {name} minimum {_fmt(lim)} {unit} ({_fmt(total)} on this order; {rid})'
+
+
+def _open_pos(data, yard, supplier):
+    if not supplier or vendor_name(supplier) == NO_SUPPLIER:
+        return []
+    want = _norm_supplier(supplier)
+    rows = data.inputs.datasets.get('open_stock_pos') or []
+    pos = {r['po'] for r in rows if r.get('yard') == yard and _norm_supplier(r.get('supplier')) == want}
+    return sorted(pos, key=lambda p: (len(p), p))
+
+
+def _open_po_note(pos):
+    nums = ', '.join(f'#{p}' for p in pos)
+    return f'open PO {nums} already on file for this vendor at this yard (SV 846 / 908)'
+
+
+def _yard_max(yard, item, overrides, data):
+    ov = overrides.get((yard, item), [])
+    if len(ov) == 1:
+        return R.number(ov[0]['max_qty'])
+    if ov:
+        return None
+    pm = data.row('planner_minmax', yard, item)
+    return R.number(pm['max']) if pm and pm.get('max') is not None else None
+
+
+def _transfer_instead(ln, rule, d, data, router, overrides):
+    """G-P under a full truck: a transfer from the yard furthest over its max,
+    or None. Whole packs when the line has a pack."""
+    best = None
+    for y in sorted(router.yards):
+        if y == ln.yard:
+            continue
+        srow = data.row('stock', y, ln.item)
+        mx = _yard_max(y, ln.item, overrides, data)
+        if srow is None or mx is None:
+            continue
+        free = free_stock(srow.get('on_hand'), srow.get('allocated'))
+        over = free - mx
+        if over > 0 and (best is None or over > best[1]):
+            best = (y, over, free, mx, srow.get('on_hand'))
+    if best is None:
+        return None
+    y, over, free, mx, on_hand = best
+    give = min(ln.suggested, over)
+    if ln.pack:
+        give = math.floor(give / ln.pack) * ln.pack
+    if give <= 0:
+        return None
+    rid = rule['rule_id']
+    rt = router.transfer(ln.yard, ln.item, d, y, [], [rid])
+    rt.notes.append(
+        f'{rid} G-P full-truck fallback: {router.short(y)} is over its max by {_fmt(over)} '
+        f'(free {_fmt(free)}, max {_fmt(mx)}); {_fmt(give)} by transfer instead of a G-P order under '
+        f'a full truck ({_fmt(R.number(rule["minimum"]))} {rule.get("unit")})'
+        + (f'; covers {_fmt(give)} of the {_fmt(ln.suggested)} needed' if give < ln.suggested else ''))
+    return rt, give, on_hand
+
+
+def apply_vendor_minimums(lines, items, rules, data, router, overrides, groups=None):
+    """Group the ready PO lines by (vendor rule, yard), count each group in the
+    rule's unit and HOLD the groups under the minimum (never a ready PO). G-P
+    (transfer_fallback) first turns lines into transfers from a yard over its
+    max. Groups that cannot be fully counted and are under the minimum by what
+    could be counted go to "Check before ordering". Lines in groups that meet
+    the minimum keep vendor_rule and their counted amount for the check.
+    Every PO line also gets a note when its yard already has an open stock PO
+    with the same supplier. Changes the lines in place."""
+    groups = VENDOR_GROUPS if groups is None else groups
+    by_id = {r['rule_id']: r for r in rules.get('vendor_minimums', [])}
+    grouped = {}
+    for ln in lines:
+        if (ln.kind != 'po' or not ln.ready or ln.route.sheet == UNROUTED or not ln.vendor_rule
+                or not ln.suggested or ln.vendor_rule not in groups):
+            continue
+        rule = by_id.get(ln.vendor_rule)
+        if rule is None or rule.get('limit_type') not in C._TOTAL_MIN_TYPES:
+            continue
+        grouped.setdefault((ln.vendor_rule, ln.yard), []).append(ln)
+
+    for (rid, yard), gl in sorted(grouped.items()):
+        rule, g = by_id[rid], groups[rid]
+        name = g.get('name') or rule['vendor'].split(' (')[0]
+        lim = R.number(rule.get('minimum'))
+        total, missing = 0, []
+        for ln in gl:
+            n, why = count_in_rule_unit(ln, rule, rules)
+            ln.counted = None if n is None else R.number(round(n, 4))
+            if n is None:
+                missing.append(why)
+            else:
+                total += n
+        total = R.number(round(total, 4))
+        if lim is None or total >= lim:
+            continue
+        pos = _open_pos(data, yard, gl[0].raw_vendor)
+        if missing:
+            for ln in gl:
+                ln.check_reasons.append(
+                    f'{rid} {name}: minimum {_fmt(lim)} {rule.get("unit")} not confirmed: '
+                    f'{_fmt(total)} counted, {len(missing)} line(s) could not be counted '
+                    f'({"; ".join(sorted(set(missing)))}); never a ready PO under the minimum')
+            continue
+        held = gl
+        if g.get('transfer_fallback'):
+            held = []
+            for ln in gl:
+                got = _transfer_instead(ln, rule, items.get(ln.item) or {}, data, router, overrides)
+                if got is None:
+                    held.append(ln)
+                    continue
+                ln.route, ln.suggested, ln.hub_on_hand = got
+                ln.counted = None
+            if not held:
+                continue
+            total = R.number(round(sum(ln.counted or 0 for ln in held), 4))
+        reason = hold_reason(rule, name, total)
+        if g.get('transfer_fallback'):
+            reason += '; no over-max yard available for transfer'
+        if pos:
+            reason += f'; {_open_po_note(pos)}: add these lines to it'
+        for ln in held:
+            ln.hold_reasons.append(reason)
+
+    for ln in lines:
+        if ln.kind == 'po' and not ln.in_check and ln.route.sheet != UNROUTED:
+            pos = _open_pos(data, ln.yard, ln.raw_vendor)
+            if pos and not ln.on_hold:
+                ln.route.notes.append(_open_po_note(pos))
 
 
 # SV 907 item flags (2026-12-17). Flags only: no line is moved or dropped.
@@ -630,7 +981,7 @@ def item_flags(d):
 def _request(yard, item, d, rt, run_date):
     line_cat = (d.get('hub_group') or '') if d.get('category') == 'hub' else (d.get('category') or '')
     return line_cat, {'item': item, 'yard': yard, 'from_yard': rt.from_yard, 'kind': rt.kind,
-                      'run_date': run_date, 'sheet_type': S.HUB if rt.sheet == HUB_SHEET else '',
+                      'run_date': run_date, 'sheet_type': S.HUB if rt.sheet in HUB_SHEETS else '',
                       'vendor_rule': d.get('vendor_rule') or '',
                       'description': d.get('description') or '', 'category': line_cat}
 
@@ -657,9 +1008,15 @@ def _add_hub_spokes(request, hub, item, d, router):
         request['hub_spokes'] = [y for y, _rt in spokes]
 
 
-def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_bt, counts):
+def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_bt, counts,
+               groups=None):
     rt = router.route(yard, item, d)
     line_cat, request = _request(yard, item, d, rt, run_date)
+    if not request['vendor_rule'] and rt.kind == 'po' and rt.sheet != UNROUTED and not rt.rides_hub:
+        request['vendor_rule'], problem = resolve_vendor_rule(
+            yard, item, d, rt, line_cat, rules, VENDOR_GROUPS if groups is None else groups)
+        if problem:
+            rt.notes.append(problem)
     if rt.kind == 'po' and rt.sheet != UNROUTED and not rt.rides_hub:
         _add_hub_spokes(request, yard, item, d, router)
     if d.get('category_source') == S.SV907_CATEGORY_SOURCE:
@@ -716,7 +1073,7 @@ def _candidate(yard, item, d, router, data, rules, run_date, overrides, review_b
         category=d.get('category') or '', line_category=line_cat,
         seller=SELLER.get(((d.get('abc_by_yard') or {}).get(yard) or d.get('abc') or '').upper(), ''),
         unit_cost=unit_cost(d, yard),
-        vendor_rule=d.get('vendor_rule') or '', suggestion=s,
+        vendor_rule=request['vendor_rule'] or '', suggestion=s,
         suggested=s['qty'], check_reasons=reasons,
         on_hand=stock.get('on_hand') if stock else None, on_order=on_order,
         min=f.get('min'), max=f.get('max'),
@@ -733,6 +1090,9 @@ def _draft_line(ln, sheet_type, hub_sheet):
                      vendor=ln.raw_vendor, category=ln.line_category, from_yard=ln.route.from_yard,
                      vendor_rule=ln.vendor_rule, description=ln.description,
                      stock_used=(ln.suggestion.get('figures') or {}).get('free'))
+    if ln.vendor_rule and ln.counted is not None and not ln.in_check:
+        dl.counted = ln.counted
+        dl.amount = ln.line_amount
     if hub_sheet and ln.yard == GJ and ln.min is not None and ln.max is not None:
         dl.sheet_min, dl.sheet_max = ln.min, ln.max
     return dl
@@ -775,9 +1135,12 @@ def _gj_hub_reference(rules, shown):
 
 def _build_one(key, lines, data, rules, run_date, yards):
     lines = sorted(lines, key=lambda ln: (ln.route.tab, ln.yard, ln.item))
-    who = {HUB_SHEET: 'Hugh', COLORISTS: 'Colorists', UNROUTED: 'Unrouted review'}.get(key, key)
+    who = {HUB_SHEET: 'Hugh', HUB_INSULATION: 'Kaleo + Hugh', COLORISTS: 'Colorists',
+           UNROUTED: 'Unrouted review'}.get(key, key)
     if key == HUB_SHEET:
-        base = 'Order-Sheet_Hub-Trucks_Hugh'           # gen.py:597
+        base = 'Order-Sheet_Hub-ACT-Grid_Hugh'          # ER0072 (gen.py:597 built one hub file)
+    elif key == HUB_INSULATION:
+        base = 'Order-Sheet_Hub-Insulation_Kaleo-Hugh'  # ER0071
     elif key == COLORISTS:
         base = 'Order-Sheet_Stucco-Plaster_Colorists'  # gen.py:598
     elif key == UNROUTED:
@@ -788,7 +1151,7 @@ def _build_one(key, lines, data, rules, run_date, yards):
     bs = BuyerSheet(key, who, base, short=dict(yards),
                     planner_minmax=data.inputs.has('planner_minmax'))
 
-    draft = [ln for ln in lines if not ln.in_check]
+    draft = [ln for ln in lines if ln.ready]
     review = [ln for ln in lines if ln.in_check]
     if key == UNROUTED:
         review, draft = lines, []
@@ -801,6 +1164,8 @@ def _build_one(key, lines, data, rules, run_date, yards):
         shown = {ln.item: ln.route.tab for ln in draft if ln.yard == GJ and ln.min is not None}
         bs.hub_minmax, extra = _gj_hub_reference(rules, shown)
         sections = [('hub', S.HUB, draft, extra)]
+    elif key == HUB_INSULATION:
+        sections = [('hub', S.HUB, draft, ())]
     else:
         sections = [('vendor_order', S.VENDOR_ORDER, [ln for ln in draft if ln.kind == 'po'], ()),
                     ('transfer', S.TRANSFER, [ln for ln in draft if ln.kind == 'transfer'], ())]
@@ -845,7 +1210,7 @@ def _build_one(key, lines, data, rules, run_date, yards):
             ln.review = list(dl.review) if dl else []
             ln.review += [f"would block if ordered: {b['check']}: {b['message']}"
                           for b in res.blocks if b['item'] == ln.item and b['yard'] in (ln.yard, ln.route.from_yard, '')]
-    if key == HUB_SHEET and draft:
+    if key in HUB_SHEETS and draft:
         bs.review.append("hub orders go back to the hub's own max after the open transfers out; "
                          "the spokes' shortfalls are not added on top (Max 2026-12-17); the network "
                          'check before a hub PO (RULES.md 7.10) is not applied')
@@ -856,6 +1221,8 @@ def _build_one(key, lines, data, rules, run_date, yards):
         t = tabs.setdefault(ln.route.tab, Tab(ln.route.tab, ln.yard))
         if ln.in_check:
             t.check.append(ln)
+        elif ln.on_hold:
+            t.hold.append(ln)
         elif ln.kind == 'transfer':
             t.xfer.setdefault(ln.route.from_yard, []).append(ln)
         else:
@@ -889,7 +1256,8 @@ def _line_cells(ln, xfer):
     note = _join(ln.route.notes + ([f"rules: {', '.join(rids)}"] if rids else []))
     if ln.route.from_yard and ln.in_check:
         note = _join([f'transfer from {ln.route.from_yard}', note])
-    flag = _join(ln.check_reasons + ln.review + ln.item_flags)
+    flag = _join((ln.hold_reasons if ln.on_hold else []) + ln.check_reasons + ln.review
+                 + ln.item_flags)
     pack = ln.hub_on_hand if xfer else ln.pack
     sugg = ln.suggested if ln.suggested is not None else ''
     return [ln.item, ln.description, ln.seller, ln.on_hand, ln.on_order, ln.min, ln.max,
@@ -924,6 +1292,11 @@ def tab_rows(t, short=None):
         rows.append(('transfer', [f'Transfer from {f} to {to}  -  {len(ls)} '
                                   f'line{"s" if len(ls) != 1 else ""} (not a PO). {f} ships it.']))
         rows += [('normal', _line_cells(ln, True)) for ln in sorted(ls, key=_dkey)]
+    if t.hold:
+        rows.append(('check', [f'Hold (vendor minimum not met)  -  {len(t.hold)} '
+                               f'line{"s" if len(t.hold) != 1 else ""}, not a PO, left out of the '
+                               f'totals']))
+        rows += [('normal', _line_cells(ln, False)) for ln in sorted(t.hold, key=_dkey)]
     if t.check:
         rows.append(('check', [f'Check before ordering  -  {len(t.check)} '
                                f'line{"s" if len(t.check) != 1 else ""}, left out of the totals']))
@@ -949,16 +1322,19 @@ HOW = ['1. Open your tab. Lines are grouped by vendor, with the vendor total in 
        '4. Transfer sections are not POs: the sending yard ships them.',
        '5. "Check before ordering" lines have no number or a problem; the reason is in '
        '"Flag / reason". They are left out of the totals.',
-       '6. "Flag / reason" lists what a check flagged on the line. Change anything that looks wrong.']
+       '6. "Flag / reason" lists what a check flagged on the line. Change anything that looks wrong.',
+       '7. "Hold" lines are under a vendor minimum (the group total and the minimum are in "Flag / '
+       'reason"). They are not a PO until the order reaches the minimum.']
 
 
 def start_rows(bs, run_date):
     rows = [('title', ['', f'Suggested stock order - {bs.who} - {run_date}']),
-            ('bold', ['', 'Tab', 'PO lines', 'PO $', 'Transfer lines', 'Check lines'])]
+            ('bold', ['', 'Tab', 'PO lines', 'PO $', 'Transfer lines', 'Check lines', 'Hold lines'])]
     for t in bs.tabs:
         po = [ln for ls in t.po.values() for ln in ls]
         xf = sum(len(ls) for ls in t.xfer.values())
-        rows.append(('normal', ['', t.name, len(po), _total_text(po), xf, len(t.check)]))
+        rows.append(('normal', ['', t.name, len(po), _total_text(po), xf, len(t.check),
+                                len(t.hold)]))
     if bs.hub_minmax:
         rows.append(('normal', ['', 'GJ hub min/max', f'{len(bs.hub_minmax)} agreed items']))
     blocked = [s['section'] for s in bs.sections if s['blocked']]
@@ -999,7 +1375,7 @@ def hub_minmax_rows(bs):
 
 def render_tabs(bs, run_date):
     """[(tab name, rows, widths)] for one workbook, in order."""
-    tabs = [('Start here', start_rows(bs, run_date), [4, 60, 12, 16, 14, 12])]
+    tabs = [('Start here', start_rows(bs, run_date), [4, 60, 12, 16, 14, 12, 12])]
     for t in bs.tabs:
         tabs.append((t.name, tab_rows(t, bs.short), WIDTHS))
     if bs.hub_minmax:
@@ -1030,12 +1406,13 @@ def sheet_counts(bs, run_date):
     """Per-sheet counts. The one place these numbers are computed: summary() and
     the browser page (planner/order_summary.py) both use it."""
     ls = list(bs.lines())
-    po = [ln for ln in ls if not ln.in_check and ln.kind == 'po']
+    po = [ln for ln in ls if ln.ready and ln.kind == 'po']
     return {
         'sheet': bs.key, 'file': file_name(bs, run_date),
         'tabs': [t.name for t in bs.tabs],
-        'po_lines': len(po), 'transfer_lines': sum(1 for ln in ls if not ln.in_check and ln.kind == 'transfer'),
+        'po_lines': len(po), 'transfer_lines': sum(1 for ln in ls if ln.ready and ln.kind == 'transfer'),
         'check_lines': sum(1 for ln in ls if ln.in_check),
+        'hold_lines': sum(1 for ln in ls if ln.on_hold),
         'po_dollars': round(_sum(po)[0], 2),
         'po_lines_costed': sum(1 for ln in po if ln.line_amount is not None),
         'po_lines_no_cost': sum(1 for ln in po if ln.line_amount is None),

@@ -111,6 +111,8 @@ def sheet_yard(bs):
         return 'Stucco and plaster'
     if bs.key == O.HUB_SHEET:
         return 'Hub'
+    if bs.key == O.HUB_INSULATION:
+        return 'Hub (insulation)'
     if bs.key == O.UNROUTED:
         return 'No buyer'
     yards = []
@@ -211,7 +213,8 @@ def render_summary_html(result, sample=False):
     for bs, c in rows:
         if not c['blocked_sections']:
             continue
-        title = 'Hub is blocked' if bs.key == O.HUB_SHEET else f'{bs.who} is blocked'
+        title = ({O.HUB_SHEET: 'Hub is blocked', O.HUB_INSULATION: 'Insulation hub is blocked'}
+                 .get(bs.key, f'{bs.who} is blocked'))
         n = len(bs.blocks)
         h += [f'<h2>{e(title)}</h2>', '<div class="hub">',
               f'<p>{n} block{"s" if n != 1 else ""} on this sheet. Blocked lines are not a draft; '
@@ -230,6 +233,19 @@ def render_summary_html(result, sample=False):
                 msg = msg[len(item) + 1:].strip()
             h.append(f'<li><strong>{e(item)}</strong>: {e(msg)}</li>' if item else f'<li>{e(msg)}</li>')
         h.append('</ul></div>')
+
+    held = [(bs, ln) for bs, _ in rows for ln in bs.lines() if ln.on_hold]
+    if held:
+        h += ['<h2>Held: under a vendor minimum</h2>',
+              f'<p class="sub">{len(held)} purchase line{"s" if len(held) != 1 else ""} not '
+              'ordered until the vendor order reaches its minimum. Not in the totals above.</p>',
+              '<table><thead><tr><th>Item</th><th>Sheet, yard</th><th>Why</th></tr></thead><tbody>']
+        for bs, ln in held:
+            item = ln.item + (f' {ln.description}' if ln.description else '')
+            where = f'{bs.who}, {bs.short.get(ln.yard, ln.yard)}'
+            h.append(f'<tr><td>{e(item)}</td><td>{e(where)}</td>'
+                     f'<td>{"<br>".join(e(r) for r in ln.hold_reasons)}</td></tr>')
+        h.append('</tbody></table>')
 
     h += ['<h2>Not on any sheet</h2>', '<ul>']
     for key, n in sorted(result.counts.items()):

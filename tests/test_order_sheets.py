@@ -123,7 +123,9 @@ class TestRoutingPerBuyer(unittest.TestCase):
     def test_file_names_follow_gen_py(self):
         files = {s['sheet']: s['file'] for s in O.summary(result())['sheets']}
         self.assertEqual(files['Edwin'], 'Order-Sheet_Glenwood_Edwin_2026-12-15.xlsx')
-        self.assertEqual(files[O.HUB_SHEET], 'Order-Sheet_Hub-Trucks_Hugh_2026-12-15.xlsx')
+        # The hub work is two workbooks (ER0071 / ER0072, Max 2026-12-21): ACT / grid and GJ
+        # hub transfers for Hugh; insulation for Kaleo + Hugh (only when it has lines).
+        self.assertEqual(files[O.HUB_SHEET], 'Order-Sheet_Hub-ACT-Grid_Hugh_2026-12-15.xlsx')
         self.assertEqual(files[O.COLORISTS], 'Order-Sheet_Stucco-Plaster_Colorists_2026-12-15.xlsx')
 
     def test_route_examples(self):
@@ -226,9 +228,10 @@ class TestHubAndStucco(unittest.TestCase):
         r = O.route(EA, 'DVTSB1', {'category': 'stucco'}, RULES, d)        # single-market: pass_through
         self.assertEqual((r.sheet, r.tab, r.kind), (O.COLORISTS, 'Eagle - Colorists', 'po'))
         r = O.route(DU, 'X', {'category': 'hub', 'hub_group': 'insulation'}, RULES, d)
-        self.assertEqual((r.sheet, r.tab), (O.HUB_SHEET, 'Durango - Kaleo (JM half truck)'))
+        # Insulation goes on the insulation hub workbook (ER0071, Max 2026-12-21).
+        self.assertEqual((r.sheet, r.tab), (O.HUB_INSULATION, 'Durango - Kaleo (JM half truck)'))
         r = O.route(GJ, 'X', {'category': 'hub', 'hub_group': 'insulation'}, RULES, d)
-        self.assertEqual((r.sheet, r.tab), (O.HUB_SHEET, 'GJ - Hugh + Kaleo'))
+        self.assertEqual((r.sheet, r.tab), (O.HUB_INSULATION, 'GJ - Hugh + Kaleo'))
         r = O.route(EA, 'SNS129W', {'category': 'seal'}, RULES, d)         # STI rides Glenwood's order
         self.assertEqual((r.sheet, r.tab), ('Lupita', 'Glenwood - Lupita'))
         self.assertIn('rides the Glenwood order', r.review)
@@ -295,7 +298,7 @@ class TestGroupingAndTotals(unittest.TestCase):
         self.assertEqual(s['Edwin']['po_dollars'], 5040)
         self.assertEqual(s[O.HUB_SHEET]['po_dollars'], 0)     # blocked: nothing counts
         start = O.start_rows(sheet(result(), 'Lupita'), '2026-12-15')
-        self.assertIn(['', 'Glenwood - Lupita', 2, '$812', 0, 1], [r[1] for r in start])
+        self.assertIn(['', 'Glenwood - Lupita', 2, '$812', 0, 1, 0], [r[1] for r in start])
 
     def test_buyer_qty_blank_and_suggested_present(self):
         for bs in result().sheets:
@@ -388,7 +391,7 @@ class TestXlsx(unittest.TestCase):
 
     def test_hub_workbook_has_minmax_tab(self):
         with zipfile.ZipFile(os.path.join(self.tmp.name,
-                                          'Order-Sheet_Hub-Trucks_Hugh_2026-12-15.xlsx')) as z:
+                                          'Order-Sheet_Hub-ACT-Grid_Hugh_2026-12-15.xlsx')) as z:
             wb = ET.fromstring(z.read('xl/workbook.xml'))
             names = [s.get('name') for s in wb.iter(f'{{{NS["m"]}}}sheet')]
             self.assertIn('GJ hub min-max', names)

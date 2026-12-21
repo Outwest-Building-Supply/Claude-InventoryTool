@@ -86,6 +86,7 @@ export interface OrderExplanation {
   vendor_rule?: string;
   description?: string;
   check_reasons?: string[];
+  hold_reasons?: string[];
   reasons?: string[];
   open?: string[];
   decisions?: string[];
