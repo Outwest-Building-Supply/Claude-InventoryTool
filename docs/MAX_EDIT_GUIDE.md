@@ -29,6 +29,19 @@ Good to know:
 - Only one **active** min / max override per yard and item. Retire or edit the old one instead of adding a second.
 - **System Formulas & Process Rules** are read-only. They describe math and checks built into the code; changing them is a code change (section 2).
 
+### Re-run Planner Now (see a rule change today)
+
+The bar at the top of the **Rules** tab shows the latest planner run (Queued, Running, Completed or Failed, with a link to it on GitHub). Rule editors also get a **Re-run Planner Now** button:
+
+1. Save your rule changes first.
+2. Click **Re-run Planner Now**, read the note, then **Start run**.
+3. Wait about 35 seconds. The status changes to **Completed** (or **Failed**; open the GitHub link and tell Graham).
+4. Click **Refresh Planner Data**. The Planner and Buyer sheets tabs now show the new run.
+
+What it does: rebuilds the min / max and buyer sheets from last night's BisTrack data using the rules saved in the Rules tab, and publishes them. What it does not do: it does not pull fresh data from BisTrack and never writes to BisTrack. If a run is already going, it says so and follows that run instead. The nightly run at 3:11 AM ET still happens as usual.
+
+The button needs the `GITHUB_ACTIONS_DISPATCH_TOKEN` setting in Vercel (Graham sets it). Without it the button is greyed out; rule edits still apply at 3:11 AM ET.
+
 ## 2. Claude Code with your own Claude subscription (code changes)
 
 Use this for anything the Rules tab cannot do: screen tweaks, a new tab or report, a formula or logic change.
