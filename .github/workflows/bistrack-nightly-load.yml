@@ -38,6 +38,9 @@ name: bistrack-nightly-load
 # - workflow_dispatch publish_only: skip the BisTrack pull and publish from the
 #   current latest_good_night (dry_run still applies).
 # - pull_request: dry run with no secrets (offline self-check of the payloads).
+# Rules source (PR #35): scheduled and workflow_dispatch runs pass
+# --rules-source supabase (the public.rules_* tables; the run fails rather than
+# fall back to rules/*.csv). Pull requests keep the offline dry run on csv.
 #
 # Nothing is uploaded as a GitHub artifact. Secret values, tokens and row data are
 # never printed; the log shows counts and PASS/FAIL only.
@@ -65,6 +68,8 @@ on:
       - 'scripts/nightly_load.py'
       - 'scripts/nightly_publish.py'
       - 'planner/publish.py'
+      - 'planner/rules.py'
+      - 'planner/rules_supabase.py'
 
 permissions:
   contents: read
@@ -141,9 +146,12 @@ jobs:
         run: |
           args=""
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            args="--dry-run"
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_DRY_RUN" = "true" ]; then
-            args="--dry-run"
+            args="--dry-run --rules-source csv"
+          else
+            args="--rules-source supabase"
+            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_DRY_RUN" = "true" ]; then
+              args="--dry-run $args"
+            fi
           fi
           echo "Running: scripts/nightly_publish.py $args"
           python3 scripts/nightly_publish.py $args

@@ -43,6 +43,18 @@ event is always a dry run:
 - without either (a pull request run has no secrets): an offline self-check
   of the payload builders on made-up rows.
 
+Rules source (PR #35): --rules-source {supabase,csv,auto} (default auto).
+auto = supabase when SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are both set,
+else csv (the pull request self-check has no secrets). supabase reads the 16
+public.rules_* tables (planner/rules_supabase.py, GET only, paged) and the
+build uses them instead of rules/*.csv (planner.rules.rules_override). If
+supabase is chosen and any table is missing, unreachable, empty or not valid,
+the run fails (exit 1) before anything is written: never a silent fallback to
+the CSVs or to empty rules. A live run stamps planner_run.rules_source and
+rules_snapshot (per-table counts, latest rules_audit_log id, load time); if
+those columns do not exist yet (migration 20261221000000 not applied) the row
+is written without them and a one-line notice is printed.
+
 Output: counts, run and night ids, engine_mode and PASS/FAIL only. Never item
 codes, names, PO numbers, file names, dollars, URLs or secret values. The
 pipeline's own lines (which name files and dollars) are not printed.
@@ -74,11 +86,20 @@ import build_order_sheets as B  # noqa: E402
 from nightly_load import (OPTIONAL_SMARTVIEWS, SMARTVIEWS, SupabaseError,  # noqa: E402
                           SupabaseRest, TablesMissingError, _SAFE_CODE)
 from planner import publish as P  # noqa: E402
+from planner import rules as R  # noqa: E402
+from planner import rules_supabase as RS  # noqa: E402
 
 TABLE_MISSING_MSG = 'planner_run table missing, skipping publish'
 REFUSAL_MSG = ('refused: latest_good_night returned no passed night (the latest nightly load '
                'is running or failed); nothing built, nothing published')
 BATCH_SIZE = 500
+RULES_SOURCES = ('supabase', 'csv', 'auto')
+RULES_MIGRATION = '20261221000000_rules_audit_and_version'
+RULES_COLUMNS_MISSING_MSG = (f'notice: planner_run has no rules_source / rules_snapshot columns '
+                             f'(migration {RULES_MIGRATION} not applied); run row written '
+                             f'without them')
+# PostgREST "column not in schema cache" / Postgres "undefined column".
+_MISSING_COLUMN_CODES = ('PGRST204', '42703')
 PAGE_SIZE = 1000
 
 
@@ -248,7 +269,83 @@ def self_check():
     return counts
 
 
-def _publish(db, night_id, run_date, engine_mode, data, out_dir, engine_cfg, env, out):
+def resolve_rules_source(choice, env):
+    """'supabase' or 'csv'. auto = supabase only when both credentials are set."""
+    choice = choice or 'auto'
+    if choice not in RULES_SOURCES:
+        raise ValueError('rules source must be supabase, csv or auto')
+    if choice != 'auto':
+        return choice
+    return 'supabase' if (env.get('SUPABASE_URL') and env.get('SUPABASE_SERVICE_ROLE_KEY')) \
+        else 'csv'
+
+
+class RulesNotLoaded(Exception):
+    """The chosen rules source could not be used. Message is safe to print."""
+
+
+def load_rules(source, env, client=None):
+    """(rules {table: rows}, meta {'rules_source', 'rules_snapshot', 'notes'}).
+    source 'csv': rules/*.csv (planner/sheet.py load_rules). source 'supabase':
+    the 16 public.rules_* tables (GET only); any problem raises RulesNotLoaded.
+    client: a RulesRest (tests pass a fake); built from env when None."""
+    loaded_at = _now()
+    notes = []
+    if source == 'csv':
+        from planner import sheet as S
+        rules = S.load_rules()
+        return rules, {'rules_source': 'csv', 'notes': notes,
+                       'rules_snapshot': RS.snapshot(rules, None, loaded_at)}
+    if client is None:
+        if not (env.get('SUPABASE_URL') and env.get('SUPABASE_SERVICE_ROLE_KEY')):
+            raise RulesNotLoaded('rules source supabase needs SUPABASE_URL and '
+                                 'SUPABASE_SERVICE_ROLE_KEY')
+        try:
+            client = RS.RulesRest(env.get('SUPABASE_URL', ''),
+                                  env.get('SUPABASE_SERVICE_ROLE_KEY', ''))
+        except ValueError as e:
+            raise RulesNotLoaded(str(e)) from None
+    try:
+        rules = RS.load_rules(client.select)
+    except RS.RulesLoadError as e:
+        raise RulesNotLoaded(str(e)) from None
+    try:
+        audit_id = RS.latest_audit_id(client.get_page)
+    except RS.RulesLoadError as e:
+        audit_id = None
+        notes.append(f'notice: latest rules_audit_log id not read ({e}); recorded as null')
+    return rules, {'rules_source': 'supabase', 'notes': notes,
+                   'rules_snapshot': RS.snapshot(rules, audit_id, loaded_at)}
+
+
+def rules_text(meta):
+    snap = meta['rules_snapshot']
+    c = snap['counts']
+    return (f"Rules source: {meta['rules_source']} ({len(c)} tables, {sum(c.values())} rows; "
+            + ' '.join(f'{t}={n}' for t, n in c.items()) + ')')
+
+
+def insert_run_row(db, row, rules_meta, out):
+    """Insert the planner_run row with rules_source / rules_snapshot. If those
+    columns do not exist yet (pre-migration schema), insert it again without
+    them and add a one-line notice. Returns the inserted rows."""
+    if not rules_meta:
+        return db.insert('planner_run', [row], returning=True)
+    full = dict(row, rules_source=rules_meta['rules_source'],
+                rules_snapshot=rules_meta['rules_snapshot'])
+    try:
+        return db.insert('planner_run', [full], returning=True)
+    except TablesMissingError:
+        raise
+    except SupabaseError as e:
+        if getattr(e, 'code', None) not in _MISSING_COLUMN_CODES:
+            raise
+    out.append(RULES_COLUMNS_MISSING_MSG)
+    return db.insert('planner_run', [row], returning=True)
+
+
+def _publish(db, night_id, run_date, engine_mode, data, out_dir, engine_cfg, env, out,
+             rules_meta=None):
     """Build, then insert and upload. Returns the exit code."""
     try:
         built = build(data, out_dir, run_date, engine_cfg)
@@ -264,10 +361,10 @@ def _publish(db, night_id, run_date, engine_mode, data, out_dir, engine_cfg, env
         print(f'ERROR: build failed: {type(e).__name__}', file=sys.stderr)
         return 1
     try:
-        rec = db.insert('planner_run', [{'night_id': night_id, 'run_date': run_date,
-                                         'status': 'running', 'engine_mode': engine_mode,
-                                         'github_run_id': env.get('GITHUB_RUN_ID') or None}],
-                        returning=True)
+        rec = insert_run_row(db, {'night_id': night_id, 'run_date': run_date,
+                                  'status': 'running', 'engine_mode': engine_mode,
+                                  'github_run_id': env.get('GITHUB_RUN_ID') or None},
+                             rules_meta, out)
         run_id = int(rec[0]['id'])
     except TablesMissingError as e:
         out.append(TABLE_MISSING_MSG)
@@ -342,6 +439,15 @@ def run(args, env, out):
         return 1
 
     has_creds = bool(env.get('SUPABASE_URL') and env.get('SUPABASE_SERVICE_ROLE_KEY'))
+    try:
+        rules_source = resolve_rules_source(getattr(args, 'rules_source', 'auto'), env)
+    except ValueError as e:
+        out.append(f'Planner publish FAIL: {e}')
+        return 2
+    if rules_source == 'supabase' and not has_creds:
+        out.append('Planner publish FAIL: --rules-source supabase needs SUPABASE_URL and '
+                   'SUPABASE_SERVICE_ROLE_KEY; nothing built, nothing published (no CSV fallback)')
+        return 1
     if dry_run and not args.staging_json and not has_creds:
         try:
             counts = self_check()
@@ -350,7 +456,8 @@ def run(args, env, out):
             return 1
         out.append('Dry run (no staging input, no Supabase credentials): offline self-check of '
                    f'the payload builders PASS ({counts_text(counts)} on made-up rows); '
-                   f'engine_mode={engine_mode}; nothing written to Supabase')
+                   f'engine_mode={engine_mode}; rules_source={rules_source}; nothing written '
+                   'to Supabase')
         return 0
 
     db = None
@@ -393,6 +500,21 @@ def run(args, env, out):
             print(f'ERROR: {e}', file=sys.stderr)
             return 1
 
+    # After the planner_run / latest_good_night checks, before any build or write.
+    try:
+        rules, rules_meta = load_rules(rules_source, env)
+    except RulesNotLoaded as e:
+        out.append(f'Planner publish FAIL: rules not loaded from {rules_source}; nothing built, '
+                   'nothing published (no CSV fallback)')
+        print(f'ERROR: {e}', file=sys.stderr)
+        return 1
+    except Exception as e:  # noqa: BLE001  never print an unexpected message
+        out.append(f'Planner publish FAIL: rules not loaded from {rules_source} '
+                   f'({type(e).__name__}); nothing built, nothing published')
+        return 1
+    out.append(rules_text(rules_meta))
+    out.extend(rules_meta['notes'])
+
     tmp = None
     out_dir = args.out_dir
     if not out_dir:
@@ -400,26 +522,35 @@ def run(args, env, out):
         out_dir = tmp
     os.makedirs(out_dir, exist_ok=True)
     try:
-        if dry_run:
-            try:
-                _mm, _l, arts, counts = payloads(build(data, out_dir, run_date, engine_cfg),
-                                                 out_dir, 0)
-            except (PipelineNotBuilt, P.PublishError) as e:
-                out.append(f'Dry run FAIL: night={night_id} engine_mode={engine_mode}; '
-                           f'nothing written to Supabase ({type(e).__name__})')
-                print(f'ERROR: {e}', file=sys.stderr)
-                return 1
-            except Exception as e:  # noqa: BLE001
-                out.append(f'Dry run FAIL: night={night_id} engine_mode={engine_mode}; '
-                           f'build error {type(e).__name__}')
-                return 1
-            out.append(f'Dry run PASS: night={night_id} engine_mode={engine_mode}; '
-                       f'{counts_text(counts, arts)}; nothing written to Supabase')
-            return 0
-        return _publish(db, night_id, run_date, engine_mode, data, out_dir, engine_cfg, env, out)
+        with R.rules_override(rules):
+            return _build_or_publish(dry_run, db, night_id, run_date, engine_mode, data,
+                                     out_dir, engine_cfg, env, out, rules_meta)
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _build_or_publish(dry_run, db, night_id, run_date, engine_mode, data, out_dir, engine_cfg,
+                      env, out, rules_meta):
+    """The dry-run build, or the live publish. Runs inside rules_override()."""
+    if dry_run:
+        try:
+            _mm, _l, arts, counts = payloads(build(data, out_dir, run_date, engine_cfg),
+                                             out_dir, 0)
+        except (PipelineNotBuilt, P.PublishError) as e:
+            out.append(f'Dry run FAIL: night={night_id} engine_mode={engine_mode}; '
+                       f'nothing written to Supabase ({type(e).__name__})')
+            print(f'ERROR: {e}', file=sys.stderr)
+            return 1
+        except Exception as e:  # noqa: BLE001
+            out.append(f'Dry run FAIL: night={night_id} engine_mode={engine_mode}; '
+                       f'build error {type(e).__name__}')
+            return 1
+        out.append(f'Dry run PASS: night={night_id} engine_mode={engine_mode}; '
+                   f'{counts_text(counts, arts)}; nothing written to Supabase')
+        return 0
+    return _publish(db, night_id, run_date, engine_mode, data, out_dir, engine_cfg, env, out,
+                    rules_meta)
 
 
 def main(argv=None, env=None):
@@ -438,6 +569,10 @@ def main(argv=None, env=None):
                     help='keep the built files here (outside the repository); default a '
                          'temporary folder that is removed')
     ap.add_argument('--run-date', default=None, help='YYYY-MM-DD (default: today, UTC)')
+    ap.add_argument('--rules-source', choices=RULES_SOURCES, default='auto',
+                    help='where the rules tables come from: supabase (public.rules_*), csv '
+                         '(rules/*.csv) or auto (supabase when SUPABASE_URL and '
+                         'SUPABASE_SERVICE_ROLE_KEY are set, else csv). Default auto')
     args = ap.parse_args(argv)
     if args.run_date:
         try:

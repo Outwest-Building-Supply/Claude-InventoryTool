@@ -917,10 +917,7 @@ class SheetResult:
 
 def load_rules():
     """Every rules table except the repo-only coverage map, as {table: rows}."""
-    names = ('email_routing', 'history_merges', 'hub_items', 'item_skips', 'item_weights',
-             'jm_truck_factors', 'minmax_overrides', 'never_out', 'notes_archive', 'pack_sizes',
-             'people', 'storage_caps', 'supplier_overrides', 'vendor_minimums', 'vendor_notes',
-             'yards')
+    names = R.RULES_TABLES   # rules/*.csv, or the planner.rules override (PR #35)
     return {n: R.load_table(n) for n in names}
 
 

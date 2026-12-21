@@ -1,14 +1,19 @@
 """Read the rules tables (rules/*.csv) and match their rows to items.
 
-Standard library only. The checks take rows as arguments (so tests and the
-nightly job can pass rows from Supabase later); these helpers are for the
-row handling every check shares.
+Standard library only. The checks take rows as arguments; these helpers are
+for the row handling every check shares.
+
+Source (PR #35): load_table() reads rules/*.csv unless an override is active
+(rules_override(), set by scripts/nightly_publish.py with the rows
+planner/rules_supabase.py loaded from Supabase). The override covers
+RULES_TABLES only; rule_inventory is always the CSV.
 
 Row status (rules/README.md, Max 2026-12-14):
 - active: used. If pending_on is set, the row is used AND the item is flagged.
 - pending / open_question: never used; the item is flagged for a person.
 - retired: never used, never flagged.
 """
+import contextlib
 import csv
 import os
 import re
@@ -21,11 +26,69 @@ NOT_YET_USABLE = ('pending', 'open_question')
 RETIRED = 'retired'
 
 
-def load_table(table, **match):
-    """Rows of rules/<table>.csv whose columns equal every keyword given."""
+# The rules tables the planner reads (rules/<name>.csv; public.rules_<name> in
+# Supabase). rules/rule_inventory.csv is a repo-only coverage map: never here,
+# never overridden.
+RULES_TABLES = ('email_routing', 'history_merges', 'hub_items', 'item_skips', 'item_weights',
+                'jm_truck_factors', 'minmax_overrides', 'never_out', 'notes_archive',
+                'pack_sizes', 'people', 'storage_caps', 'supplier_overrides',
+                'vendor_minimums', 'vendor_notes', 'yards')
+
+# PR #35: rows loaded from somewhere else (Supabase) to use instead of the CSVs.
+# None (the default) means every table is read from rules/*.csv as before.
+# Set only through rules_override() / set_rules_override(); the nightly publish
+# sets it around one build and clears it afterwards.
+_OVERRIDE = None
+
+
+def set_rules_override(rules):
+    """Use these rows ({table: [row dict, ...]} for every name in RULES_TABLES,
+    each row shaped like a csv.DictReader row: str values in CSV header order)
+    instead of rules/*.csv. Rows are copied. A missing table raises ValueError:
+    never a mix of sources, never an empty table by accident."""
+    global _OVERRIDE
+    if not isinstance(rules, dict):
+        raise ValueError('rules override must be a dict of tables')
+    missing = [t for t in RULES_TABLES if t not in rules]
+    if missing:
+        raise ValueError('rules override is missing table(s): ' + ', '.join(missing))
+    _OVERRIDE = {t: [dict(r) for r in rules[t]] for t in RULES_TABLES}
+
+
+def clear_rules_override():
+    global _OVERRIDE
+    _OVERRIDE = None
+
+
+def rules_override_active():
+    return _OVERRIDE is not None
+
+
+@contextlib.contextmanager
+def rules_override(rules):
+    """with rules_override(rules): ... reads those rows instead of the CSVs,
+    then goes back to the CSVs (also on an error)."""
+    set_rules_override(rules)
+    try:
+        yield
+    finally:
+        clear_rules_override()
+
+
+def _csv_rows(table):
     with open(os.path.join(RULES_DIR, table + '.csv'), newline='') as f:
-        return [r for r in csv.DictReader(f)
-                if all(r.get(k) == v for k, v in match.items())]
+        return list(csv.DictReader(f))
+
+
+def load_table(table, **match):
+    """Rows of rules/<table>.csv (or of the active override, for a table in
+    RULES_TABLES) whose columns equal every keyword given. Fresh dicts on
+    every call, as csv.DictReader gives."""
+    if _OVERRIDE is not None and table in RULES_TABLES:
+        rows = [dict(r) for r in _OVERRIDE[table]]
+    else:
+        rows = _csv_rows(table)
+    return [r for r in rows if all(r.get(k) == v for k, v in match.items())]
 
 
 def is_active(row):
