@@ -156,7 +156,7 @@ td.item .desc{display:block;font-size:12px;color:var(--muted)}
 .rules-card ul{margin:8px 0 0;padding-left:18px;font-size:14px}
 .rules-card li{margin-bottom:3px}
 .linkish{font:inherit;background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-td.wrap{white-space:normal;min-width:120px;max-width:360px}
+td.cellwrap{display:table-cell;white-space:normal;min-width:120px;max-width:360px}
 .rs-active{background:var(--good-soft);color:var(--good)}
 .rs-pending{background:var(--warn-soft);color:var(--warn)}
 .rs-open_question{background:var(--accent-soft);color:var(--accent)}
