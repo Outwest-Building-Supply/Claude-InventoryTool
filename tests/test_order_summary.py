@@ -139,11 +139,36 @@ class TestNumbers(unittest.TestCase):
                 self.assertNotIn(raw, row[2], row)
 
 
+def blocked_result():
+    """The fixture with a made-up hub conflict (PR #40 retired the MM0665..MM0669
+    one): an item stocked at another yard that also has a GJ hub default."""
+    rules = S.load_rules()
+    rules['hub_items'].append({
+        'rule_id': 'HBZQ1', 'hub_yard': 'Montrose', 'item': '^ZQ-CT', 'match_type': 'code_regex',
+        'category': 'Testvendor grid', 'spoke_yards': '', 'hub_role': 'stocked_at_one_yard',
+        'buyer': '', 'source_file': 'STATUS.md', 'source_ref': 'test', 'said_by': 'test',
+        'source_date': '2026-12-15', 'status': 'active', 'conflict_id': '', 'notes': '',
+        'decision_ref': '', 'pending_on': ''})
+    rules['minmax_overrides'].append({
+        'rule_id': 'MMZQ1', 'yard': 'Grand Junction', 'item': 'ZQ-CT1', 'min_qty': '0',
+        'max_qty': '0', 'reason': 'made up', 'source_file': 'STATUS.md',
+        'source_ref': 'gj_hub_defaults.set.ZQ-CT1', 'said_by': 'test', 'source_date': '2026-12-15',
+        'status': 'active', 'conflict_id': '', 'notes': '', 'decision_ref': '', 'pending_on': ''})
+    data = fixture()
+    return O.build_order_sheets(S.inputs_from_fixture(data), data['items'], data['run_date'], rules)
+
+
 class TestHubBlock(unittest.TestCase):
 
-    def test_hub_block_section(self):
-        text = page()
+    def test_hub_not_blocked_on_the_fixture(self):
         hub = next(bs for bs in result().sheets if bs.key == O.HUB_SHEET)
+        self.assertFalse(hub.blocks)
+        self.assertNotIn('Hub is blocked', page())
+
+    def test_hub_block_section(self):
+        res = blocked_result()
+        text = page(res)
+        hub = next(bs for bs in res.sheets if bs.key == O.HUB_SHEET)
         self.assertTrue(hub.blocks)
         self.assertIn('<h2>Hub is blocked</h2>', text)
         self.assertIn(f'{len(hub.blocks)} blocks', text)
@@ -152,7 +177,7 @@ class TestHubBlock(unittest.TestCase):
             self.assertIn(html.escape(b['item']), text)
 
     def test_page_does_not_pick_a_rule(self):
-        text = page()
+        text = page(blocked_result())
         self.assertIn('Two rules disagree', text)
         self.assertIn('Max has to pick', text)
         section = text.split('<h2>Hub is blocked</h2>', 1)[1].split('<h2>', 1)[0]

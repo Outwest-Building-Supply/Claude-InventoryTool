@@ -12,7 +12,8 @@ import BuyerSheetsView from './BuyerSheetsView';
 import PlannerView from './PlannerView';
 import RulesView from './RulesView';
 import { fmtDateTime } from '@/lib/format.ts';
-import type { PlannerRun } from '@/lib/types.ts';
+import { failedRunBannerText } from '@/lib/runNotice.ts';
+import type { PlannerRun, RunPayload } from '@/lib/types.ts';
 
 interface Props {
   email: string;
@@ -21,11 +22,6 @@ interface Props {
 }
 
 type Tab = 'planner' | 'sheets' | 'rules';
-
-interface RunPayload {
-  latest: PlannerRun | null;
-  recent: PlannerRun[];
-}
 
 function runLabel(r: PlannerRun): string {
   return `${r.run_date} · run ${r.id}`;
@@ -45,7 +41,8 @@ export default function Dashboard({ email, supabaseUrl, supabaseAnonKey }: Props
       return null;
     }
     if (!r.ok) throw new Error(`run list failed (${r.status})`);
-    return (await r.json()) as RunPayload;
+    const p = (await r.json()) as RunPayload;
+    return { ...p, latest_failed: p.latest_failed ?? null };
   }, []);
 
   useEffect(() => {
@@ -159,10 +156,16 @@ export default function Dashboard({ email, supabaseUrl, supabaseAnonKey }: Props
           {err}
         </section>
       )}
+      {runs?.latest_failed && (
+        <section className="panel warn failed-run" role="status">
+          <div>{failedRunBannerText(runs.latest_failed, runs.latest)}</div>
+          {runs.latest_failed.note && <p className="note">Run note: {runs.latest_failed.note}</p>}
+        </section>
+      )}
       {runs && !runs.latest && (
         <section className="panel warn" role="status">
-          The latest planner run did not pass (or none has run yet), so there is nothing to show. The dashboard never falls
-          back to an older run on its own; pick one from the run list if one is listed.
+          No planner run has passed yet, so there is nothing to show. The dashboard shows the most recent passed run as
+          soon as there is one.
         </section>
       )}
 

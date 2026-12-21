@@ -26,8 +26,9 @@ Q18_FIX = os.path.join(ROOT, 'supabase', 'migrations', '20261215000000_q18_notes
 RULES_DELTA_1215 = os.path.join(ROOT, 'supabase', 'migrations', '20261215000001_rules_delta.sql')   # applied, frozen
 RULES_DELTA_1217 = os.path.join(ROOT, 'supabase', 'migrations', '20261215000002_rules_delta.sql')   # applied, frozen
 RULES_DELTA_PAIRS = os.path.join(ROOT, 'supabase', 'migrations', '20261217000002_rules_delta.sql')   # applied, frozen
-NEW_DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261221000002_rules_delta_max_dec21.sql')     # write target (may not exist)
-APPLIED_DELTAS = [MAX_ANSWERS, Q18_FIX, RULES_DELTA_1215, RULES_DELTA_1217, RULES_DELTA_PAIRS]   # applied data deltas on top of the seed, in apply order
+RULES_DELTA_DEC21 = os.path.join(ROOT, 'supabase', 'migrations', '20261221000002_rules_delta_max_dec21.sql')   # frozen predecessor of NEW_DELTA (PR #40)
+NEW_DELTA = os.path.join(ROOT, 'supabase', 'migrations', '20261221000003_pr40_rules_and_run_fallback.sql')     # write target (may not exist)
+APPLIED_DELTAS = [MAX_ANSWERS, Q18_FIX, RULES_DELTA_1215, RULES_DELTA_1217, RULES_DELTA_PAIRS, RULES_DELTA_DEC21]   # frozen data deltas on top of the seed, in apply order
 # Data deltas on top of the seed, in apply order (the new delta only once it has been written).
 DELTAS = APPLIED_DELTAS + ([NEW_DELTA] if os.path.exists(NEW_DELTA) else [])
 RULES_MIGRATIONS = [MIGRATION] + DELTAS   # schema, in apply order
@@ -45,8 +46,9 @@ WITH_Q = {'open_question', 'pending'}
 LATEST_DATE = dt.date(2026, 12, 21)   # Max's answers (12/14), follow-ups (12/15, 12/17) and his 12/21 order sheet review
 # 2026-12-14: the answers to the 22 questions. 2026-12-15: Max's follow-up reply; each of its answers
 # cites the original question it follows up. 2026-12-17: Max's rules of that day (SK0238 re-tagged
-# to a hold, rule 4), citing the question it follows up (Q18).
-DECISION_RX = r'^Max 2026-12-1[457] Q\d+$'
+# to a hold, rule 4), citing the question it follows up (Q18). 2026-12-21: Max's order sheet review
+# follow-up (PR #40: GJ hub defaults MM0665..MM0669 retired), citing the question it follows up (Q6).
+DECISION_RX = r'^Max 2026-12-(1[457]|21) Q\d+$'
 ANSWER_SOURCE = 'docs/questions-for-max.md'   # rows created from an answer cite the question
 NEVER_OUT = {'2310', 'DGLW26', 'DGLW424', 'DX24', 'DX422', 'DX216', 'M7'}
 REQUIRED_TABLES = {'vendor_minimums', 'pack_sizes', 'never_out', 'hub_items', 'email_routing', 'rule_inventory'}
@@ -305,11 +307,14 @@ class RulesTablesTest(unittest.TestCase):
                          'the applied 20261215000002 rules_delta migration changed')
         self.assertEqual(mod.seed_sha256(read(RULES_DELTA_PAIRS)), mod.RULES_DELTA_PAIRS_SHA256,
                          'the applied 20261217000002 rules_delta migration changed')
+        self.assertEqual(mod.seed_sha256(read(RULES_DELTA_DEC21)), mod.RULES_DELTA_DEC21_SHA256,
+                         'the frozen 20261221000002 rules_delta_max_dec21 migration changed')
         self.assertEqual(mod.APPLIED_DELTAS, [(MAX_ANSWERS, mod.MAX_ANSWERS_SHA256),
                                               (Q18_FIX, mod.Q18_NOTES_FIX_SHA256),
                                               (RULES_DELTA_1215, mod.RULES_DELTA_1215_SHA256),
                                               (RULES_DELTA_1217, mod.RULES_DELTA_1217_SHA256),
-                                              (RULES_DELTA_PAIRS, mod.RULES_DELTA_PAIRS_SHA256)])
+                                              (RULES_DELTA_PAIRS, mod.RULES_DELTA_PAIRS_SHA256),
+                                              (RULES_DELTA_DEC21, mod.RULES_DELTA_DEC21_SHA256)])
         self.assertEqual(mod.applied_files(), [(SEED, mod.SEED_SHA256)] + mod.APPLIED_DELTAS)
         self.assertEqual(mod.DELTA_PATH, NEW_DELTA)
         self.assertNotIn(mod.DELTA_PATH, [p for p, _ in mod.applied_files()])
@@ -335,9 +340,11 @@ class RulesTablesTest(unittest.TestCase):
             _, data, _ = mod.split_delta(read(path))
             after = mod.apply_delta_data(state, data)
             regenerated = '\n' + mod.build_delta_data(state, after)
-            if path == RULES_DELTA_1215:
-                # Frozen as applied. Its SET clauses list columns in CSV header order, the
-                # generator now lists them in table order, so compare what the statements do.
+            if path in (RULES_DELTA_1215, RULES_DELTA_DEC21):
+                # Frozen as written. 1215: its SET clauses list columns in CSV header order;
+                # DEC21: its INSERT column list is in CSV header order (item_skips expires_on
+                # before decision_ref). The generator lists them in table order after a replay,
+                # so compare what the statements do.
                 self.assertEqual(mod.apply_delta_data(state, regenerated), after,
                                  f'{os.path.basename(path)} does not replay to the same state')
             else:

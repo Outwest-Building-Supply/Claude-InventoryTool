@@ -34,6 +34,19 @@ export interface PlannerRun {
   note: string | null;
 }
 
+/** /api/planner/run `latest_failed`: the newest planner run when it failed
+ * and is newer than the last passed run (src/lib/runNotice.ts). Metadata
+ * only; the dashboard data stays on the last passed run. */
+export type FailedRunNotice = Pick<PlannerRun, 'id' | 'run_date' | 'started_at' | 'finished_at' | 'status' | 'note'>;
+
+/** /api/planner/run response body. */
+export interface RunPayload {
+  latest: PlannerRun | null;
+  recent: PlannerRun[];
+  latest_failed: FailedRunNotice | null;
+  user: { email: string | null };
+}
+
 /** planner_minmax_rows.details (planner/publish.py build_minmax_rows): role,
  * hub, g, lg, dwF, ss, lot, pack_set, pack_unit, duplicate_page_rows. Blank
  * keys are left out. Other keys may be added later; readers must not assume. */

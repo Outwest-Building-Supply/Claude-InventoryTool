@@ -281,6 +281,7 @@ def run_pipeline(data, out, run_date=None, *, planner_html=None, planner_packs=N
     pack_report = {}
     packs = None
     prows, label, cfg = None, None, None
+    guard_rows = []
     try:
         if planner_packs:
             with open(planner_packs) as f:
@@ -297,6 +298,7 @@ def run_pipeline(data, out, run_date=None, *, planner_html=None, planner_packs=N
                 rb_rows = PM.compute(cmp_page, packs=packs)
             report = PM.despike(page.data)
             prows = PM.compute(page, packs=packs, report=pack_report)
+            guard_rows = page.data.get('rows') or []
             label = 'planner.html'
             if rebuilt is not None:
                 log('rebuilt vs planner.html: ' + ', '.join(
@@ -311,6 +313,7 @@ def run_pipeline(data, out, run_date=None, *, planner_html=None, planner_packs=N
             spage = PM.page_with_data(rebuilt, config=cfg)
             report = PM.despike(spage.data)
             prows = PM.compute(spage, packs=packs, report=pack_report)
+            guard_rows = spage.data.get('rows') or []
             label = 'rebuilt min/max (no planner.html)'
             os.makedirs(out, exist_ok=True)
             name = f'planner_data_{run_date}.json'
@@ -341,6 +344,12 @@ def run_pipeline(data, out, run_date=None, *, planner_html=None, planner_packs=N
         err(f'planner min/max not used: {e}. Nothing written.')
         return PipelineRun(2, run_date, files=files)
     if prows is not None:
+        # PR #40: items stocked at one yard (hub_items stocked_at_one_yard, e.g.
+        # HB0048 / HB0049) stay 0/0 at the hub whatever its history says.
+        guard_report = {}
+        PM.apply_one_yard_guard(prows, rules, PM.suppliers_by_code(guard_rows, items),
+                                (cfg or {}).get('hub') or PM.DEFAULT_HUB, guard_report)
+        log('one-yard stocking guard: ' + ', '.join(f'{k}={v}' for k, v in guard_report.items()))
         codes = {}
         for name in ('stock', 'setup', 'sales_12m'):
             for r in inputs.datasets.get(name, []):

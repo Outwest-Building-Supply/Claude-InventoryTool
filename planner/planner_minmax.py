@@ -968,6 +968,108 @@ def compute(page, settings=None, packs=None, report=None):
 
 
 # ---------------------------------------------------------------------------
+# Guardrail: items stocked at one yard stay 0/0 at the hub (PR #40)
+# ---------------------------------------------------------------------------
+
+ONE_YARD_ROLE = 'stocked_at_one_yard'
+
+
+def _norm_words(s):
+    return ' '.join(re.sub(r'[^A-Z0-9]+', ' ', str(s or '').upper()).split())
+
+
+def one_yard_rows(rules):
+    """Active hub_items code / code_regex rows with hub_role
+    stocked_at_one_yard (HB0048, HB0049: the item is stocked at that rule's
+    hub_yard only)."""
+    return sorted((r for r in rules.get('hub_items', [])
+                   if r.get('status') == 'active' and r.get('hub_role') == ONE_YARD_ROLE
+                   and r.get('match_type') in ('code', 'code_regex') and r.get('hub_yard')),
+                  key=lambda r: r['rule_id'])
+
+
+def _row_matches(row, code):
+    pat = row.get('item', '')
+    if row.get('match_type') == 'code':
+        return code_key(pat) == code_key(code)
+    try:
+        return re.search(pat, str(code)) is not None
+    except re.error:
+        return False
+
+
+def _vendor_word(row):
+    """The vendor a stocked_at_one_yard row is about: the first word of its
+    category ("Vendorname grid" -> VENDORNAME), or '' (then the code match
+    alone decides)."""
+    words = _norm_words(row.get('category')).split()
+    return words[0] if words else ''
+
+
+def suppliers_by_code(page_rows=(), items=None):
+    """{CODE: set of normalised supplier names} from the planner data rows
+    ('c', 's') at every yard and the item details' BisTrack supplier."""
+    out = {}
+    for r in page_rows or ():
+        if r.get('c') is not None and r.get('s'):
+            out.setdefault(code_key(r['c']), set()).add(_norm_words(r['s']))
+    for code, d in (items or {}).items():
+        if (d or {}).get('vendor'):
+            out.setdefault(code_key(code), set()).add(_norm_words(d['vendor']))
+    return out
+
+
+def one_yard_guard(code, yard, rules, suppliers=None, hub_yard=DEFAULT_HUB):
+    """The stocked_at_one_yard rule_ids that keep (yard, code) at 0/0, or [].
+
+    Max 2026-12-21 (PR #40): the HB0048 / HB0049 vendor is stocked at their
+    hub_yard only and Grand Junction stays 0/0 (HB0050 names that yard as the
+    transfer source, GJ a spoke). The rule's code regex is a prefix match that
+    also catches other vendors' codes, so the item counts only when a supplier
+    on file for it (any yard, or the item details) names the rule's vendor
+    word. Applied at the network hub yard only: there, history (and a
+    synthetic hub row's network sum) would otherwise rebuild a min/max. Other
+    yards follow their own rules (HB0050 transfers, HB0051 keeps a small
+    min/max at one spoke), so they are not changed here. Two matching rows
+    that name different stocking yards: none is used (rule 11)."""
+    if yard != hub_yard:
+        return []
+    sup = (suppliers or {}).get(code_key(code), set())
+    hits = []
+    for r in one_yard_rows(rules):
+        if not _row_matches(r, code):
+            continue
+        word = _vendor_word(r)
+        if word and not any(word in s.split() or word in s.replace(' ', '') for s in sup):
+            continue
+        hits.append(r)
+    if not hits or len({r['hub_yard'] for r in hits}) > 1:
+        return []
+    if hits[0]['hub_yard'] == yard:
+        return []
+    return [r['rule_id'] for r in hits]
+
+
+def apply_one_yard_guard(planner_rows, rules, suppliers=None, hub_yard=DEFAULT_HUB, report=None):
+    """Set min/max to 0/0 (stock False) on every planner row one_yard_guard()
+    names, whatever the sales history says. Changes the rows in place and
+    returns them. report (optional dict): counts only ('one_yard_guard_rows',
+    'one_yard_guard_items')."""
+    rep = report if report is not None else {}
+    n, codes = 0, set()
+    for (yard, code), pr in planner_rows.items():
+        if not one_yard_guard(code, yard, rules, suppliers, hub_yard):
+            continue
+        for p in [pr] + list(pr.dups):
+            p.min, p.max, p.stock = 0, 0, False
+            n += 1
+        codes.add(code)
+    rep['one_yard_guard_rows'] = n
+    rep['one_yard_guard_items'] = len(codes)
+    return planner_rows
+
+
+# ---------------------------------------------------------------------------
 # Category (original/gen.py cat()) and hub group
 # ---------------------------------------------------------------------------
 

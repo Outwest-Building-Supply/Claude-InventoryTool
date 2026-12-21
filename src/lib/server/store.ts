@@ -35,6 +35,11 @@ export function supabaseStore(client: SupabaseClient = serviceClient()): Planner
       if (error) fail('latest_good_planner_run', error);
       return ((data ?? [])[0] as PlannerRun | undefined) ?? null;
     },
+    async latestRun() {
+      const { data, error } = await client.from('latest_planner_run').select(RUN_COLUMNS).limit(1);
+      if (error) fail('latest_planner_run', error);
+      return ((data ?? [])[0] as PlannerRun | undefined) ?? null;
+    },
     async recentPassedRuns(limit) {
       const { data, error } = await client
         .from('planner_run')
