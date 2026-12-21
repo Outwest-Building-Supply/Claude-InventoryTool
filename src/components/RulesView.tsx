@@ -12,6 +12,7 @@ import {
   STATUSES, tableDef, yardTokens, type AuditEntry, type ColumnDef, type Row, type TableDef,
 } from '@/lib/rulesCatalog.ts';
 import { validateRow, type FieldError } from '@/lib/rulesValidate.ts';
+import RerunPlannerBar from './RerunPlannerBar';
 
 interface Overview {
   counts: Record<string, number | null>;
@@ -80,7 +81,7 @@ function Calm({ message }: { message: string }) {
 
 // ------------------------------------------------------------------ main
 
-export default function RulesView() {
+export default function RulesView({ onRefreshPlanner }: { onRefreshPlanner?: () => Promise<void> } = {}) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [selected, setSelected] = useState<string>('overview');
@@ -101,6 +102,8 @@ export default function RulesView() {
   }, [loadOverview]);
 
   return (
+    <>
+    <RerunPlannerBar onRefreshPlanner={onRefreshPlanner} />
     <div className="rules-layout">
       <nav className="rules-nav" aria-label="Rules groups">
         <button className="navitem" aria-current={selected === 'overview' ? 'page' : undefined} onClick={() => setSelected('overview')}>
@@ -141,6 +144,7 @@ export default function RulesView() {
         )}
       </div>
     </div>
+    </>
   );
 }
 

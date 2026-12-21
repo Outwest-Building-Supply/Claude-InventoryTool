@@ -181,3 +181,15 @@ table.diff td{white-space:normal}
 .audit-reason{font-size:13.5px;margin-top:3px}
 .audit-diff{margin:4px 0 0;padding-left:18px;font-size:13px}
 @media (max-width:900px){.rules-layout{grid-template-columns:1fr}.rules-nav{position:static}}
+/* Re-run Planner Now (PR #37) */
+.rerun{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:10px 14px;display:flex;flex-direction:column;gap:6px}
+.rerun-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px}
+.rerun-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:14px}
+.rerun-title .muted{font-size:13px}
+.rerun-actions{display:flex;gap:8px;align-items:center}
+.rerun-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;background:var(--accent-soft);border:1px dashed var(--accent);border-radius:4px;padding:8px 10px;font-size:14px}
+.rerun-confirm span{flex:1 1 300px}
+.rerun .help{margin:0}
+.rerun-msg{margin:0;font-size:13.5px}
+.rerun-msg.warn{color:var(--warn)}
+.rerun-msg.crit{color:var(--crit)}

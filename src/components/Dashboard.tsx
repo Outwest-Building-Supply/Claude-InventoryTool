@@ -7,7 +7,7 @@
 // beyond this page's memory.
 
 import { createBrowserClient } from '@supabase/ssr';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import BuyerSheetsView from './BuyerSheetsView';
 import PlannerView from './PlannerView';
 import RulesView from './RulesView';
@@ -38,17 +38,19 @@ export default function Dashboard({ email, supabaseUrl, supabaseAnonKey }: Props
   const [runId, setRunId] = useState<number | null>(null);
   const [prevRunId, setPrevRunId] = useState<number | null>(null);
 
+  const fetchRuns = useCallback(async (): Promise<RunPayload | null> => {
+    const r = await fetch('/api/planner/run', { cache: 'no-store' });
+    if (r.status === 401) {
+      window.location.assign('/login');
+      return null;
+    }
+    if (!r.ok) throw new Error(`run list failed (${r.status})`);
+    return (await r.json()) as RunPayload;
+  }, []);
+
   useEffect(() => {
     let live = true;
-    fetch('/api/planner/run', { cache: 'no-store' })
-      .then(async (r) => {
-        if (r.status === 401) {
-          window.location.assign('/login');
-          return null;
-        }
-        if (!r.ok) throw new Error(`run list failed (${r.status})`);
-        return (await r.json()) as RunPayload;
-      })
+    fetchRuns()
       .then((p) => {
         if (!live || !p) return;
         setRuns(p);
@@ -58,7 +60,20 @@ export default function Dashboard({ email, supabaseUrl, supabaseAnonKey }: Props
     return () => {
       live = false;
     };
-  }, []);
+  }, [fetchRuns]);
+
+  // "Refresh Planner Data" in the Rules tab (PR #37): reload the run list and
+  // switch to the newest passed run so Planner and Buyer sheets show it.
+  const refreshPlanner = useCallback(async () => {
+    const p = await fetchRuns();
+    if (!p) return;
+    setRuns(p);
+    setErr(null);
+    if (p.latest) {
+      setRunId(p.latest.id);
+      setPrevRunId((prev) => (prev === p.latest!.id ? null : prev));
+    }
+  }, [fetchRuns]);
 
   async function signOut() {
     const supabase = createBrowserClient(supabaseUrl, supabaseAnonKey);
@@ -165,7 +180,7 @@ export default function Dashboard({ email, supabaseUrl, supabaseAnonKey }: Props
 
       {runId !== null && tab === 'planner' && <PlannerView runId={runId} prevRunId={prevRunId} />}
       {runId !== null && tab === 'sheets' && run && <BuyerSheetsView key={runId} run={run} />}
-      {tab === 'rules' && <RulesView />}
+      {tab === 'rules' && <RulesView onRefreshPlanner={refreshPlanner} />}
     </main>
   );
 }

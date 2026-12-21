@@ -5,9 +5,11 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { randomBytes } from 'node:crypto';
 import type { AuthUser, HandlerDeps } from '../api/handlers.ts';
+import type { RerunDeps } from '../api/rerunHandlers.ts';
 import type { RulesDeps } from '../api/rulesHandlers.ts';
 import type { ProcessRulesResult } from '../processRules.ts';
-import { canEditRules, emailAllowed, missingEnv, publicConfig } from '../env.ts';
+import { canEditRules, emailAllowed, missingEnv, publicConfig, rerunConfig } from '../env.ts';
+import { githubActionsClient } from './githubActions.ts';
 import { supabaseRulesStore } from './rulesStore.ts';
 import { supabaseStore } from './store.ts';
 
@@ -69,5 +71,20 @@ export function realRulesDeps(processRules: RulesDeps['processRules'] = NO_PROCE
     processRules,
     now: () => new Date(),
     random: () => randomBytes(3).toString('hex'),
+  };
+}
+
+/** /api/rules/rerun (PR #37). The token stays inside the GitHub client. */
+export function realRerunDeps(): RerunDeps {
+  return {
+    missingConfig: () => missingEnv(process.env),
+    getUser: currentUser,
+    isAllowed: (u) => emailAllowed(u.email),
+    canEdit: (u) => canEditRules(u.email),
+    github: () => {
+      const cfg = rerunConfig();
+      return cfg ? githubActionsClient(cfg) : null;
+    },
+    now: () => new Date(),
   };
 }

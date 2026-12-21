@@ -67,3 +67,47 @@ export function canEditRules(email: string | null | undefined, env: Env = proces
   const e = (email ?? '').trim().toLowerCase();
   return !!e && ruleEditors(env).includes(e);
 }
+
+// ---------------------------------------------------------------- Re-run Planner Now (PR #37)
+// Server-only, optional. GITHUB_ACTIONS_DISPATCH_TOKEN is a fine-grained token
+// (Actions: Read & Write on this one repository). It is never sent to the
+// browser, put in a response or error, or logged.
+
+export const DEFAULT_GITHUB_REPO = 'Outwest-Building-Supply/Claude-InventoryTool';
+export const DEFAULT_RERUN_REF = 'main';
+
+const REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+const REF_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/;
+
+/** GITHUB_REPO (owner/repo), the default when blank, or null when set to
+ * anything that is not a plain owner/repo name. */
+export function githubRepo(env: Env = process.env): string | null {
+  const v = val(env, 'GITHUB_REPO');
+  if (!v) return DEFAULT_GITHUB_REPO;
+  const name = v.split('/')[1] ?? '';
+  return REPO_RE.test(v) && name !== '.' && name !== '..' ? v : null;
+}
+
+/** GITHUB_RERUN_REF (a branch name), "main" when blank, or null when set to
+ * anything that is not a safe branch name. */
+export function githubRerunRef(env: Env = process.env): string | null {
+  const v = val(env, 'GITHUB_RERUN_REF');
+  if (!v) return DEFAULT_RERUN_REF;
+  const bad = v.includes('..') || v.includes('//') || v.endsWith('/') || v.endsWith('.') || v.endsWith('.lock') || v.includes('/.');
+  return REF_RE.test(v) && !bad ? v : null;
+}
+
+export interface RerunConfig {
+  token: string;
+  repo: string;
+  ref: string;
+}
+
+/** Everything needed to dispatch the publish job, or null when the token is
+ * unset or GITHUB_REPO / GITHUB_RERUN_REF are invalid. Server side only. */
+export function rerunConfig(env: Env = process.env): RerunConfig | null {
+  const token = val(env, 'GITHUB_ACTIONS_DISPATCH_TOKEN');
+  const repo = githubRepo(env);
+  const ref = githubRerunRef(env);
+  return token && repo && ref ? { token, repo, ref } : null;
+}
