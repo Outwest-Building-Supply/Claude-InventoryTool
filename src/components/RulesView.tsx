@@ -342,7 +342,7 @@ function TableView({ def, canEditAll, onChanged }: { def: TableDef; canEditAll: 
             {shown.map((r) => (
               <tr key={cellText(r.rule_id)}>
                 {listCols.map((c) => (
-                  <td key={c.name} className={c.type === 'number' ? 'r' : c.type === 'text' ? 'wrap' : undefined}>
+                  <td key={c.name} className={c.type === 'number' ? 'r' : c.type === 'text' ? 'cellwrap' : undefined}>
                     {c.type === 'status' ? <StatusPill status={r[c.name]} /> : cellText(r[c.name])}
                   </td>
                 ))}
@@ -769,7 +769,7 @@ function ProcessRules() {
             {rows.map((r, i) => (
               <tr key={`${r.rule_id}-${i}`}>
                 {PROCESS_COLUMNS.map((c) => (
-                  <td key={c.name} className={c.name === 'summary' ? 'wrap' : undefined}>
+                  <td key={c.name} className={c.name === 'summary' ? 'cellwrap' : undefined}>
                     {c.name === 'status' ? <StatusPill status={r.status} /> : r[c.name]}
                   </td>
                 ))}
