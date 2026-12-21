@@ -180,14 +180,21 @@ class TestDollarMinimums(unittest.TestCase):
             'HOLD: under Test Bravo $1,500 freight-paid minimum ($400.00 total; freight applies '
             'under $1,500; VMT02)'])
 
-    def test_no_cost_line_goes_to_check_not_ready(self):
+    def test_no_cost_line_is_held_not_confirmed(self):
+        # PR #40: a group that cannot be fully counted and is under by what was
+        # counted is HOLD ("not confirmed"), not Check: never a ready PO, never a block.
         w = self.week(5)
         w.items['ZQ-A2'].pop('unit_cost')
         res = w.build()
         for item in ('ZQ-A1', 'ZQ-A2'):
             ln = one(res, item, MO)
-            self.assertTrue(ln.in_check)
-            self.assertIn('VMT01 Test Alpha: minimum 800 $ per order not confirmed', ln.check_reasons[0])
+            self.assertFalse(ln.in_check)
+            self.assertTrue(ln.on_hold)
+            self.assertEqual(P.section_for(ln), 'hold')
+            self.assertEqual(ln.hold_reasons, [
+                'HOLD: Test Alpha minimum 800 $ per order not confirmed (VMT01): $150.00 counted, '
+                '1 line(s) could not be counted (no unit cost); never a ready PO under the minimum'])
+        self.assertFalse(sheet_of(res, 'ZQ-A1', MO).blocks)
 
     def test_groups_are_per_yard(self):
         w = (Week().add(MO, 'ZQ-A1', 10, 10, 40, vendor=ALPHA, category='fast', unit_cost=20)
@@ -412,8 +419,8 @@ class TestRulesRows(unittest.TestCase):
         self.assertEqual(C._rule_unit(g), 'usd')
         gp = vm['VM0036']
         self.assertEqual((gp['vendor'], gp['limit_type'], gp['minimum'], gp['status']),
-                         ('Georgia-Pacific (G-P drywall)', 'full_truck_min', '560', 'active'))
-        self.assertEqual(C._rule_unit(gp), 'sheet')
+                         ('Georgia-Pacific (G-P drywall)', 'full_truck_min', '14', 'active'))
+        self.assertEqual(C._rule_unit(gp), 'bunk')          # PR #40: 14 bunks, any mix of sizes
         self.assertEqual(C._rule_unit(vm['VM0018']), 'pct')
 
     def test_pack_sizes_boxes_of_24(self):

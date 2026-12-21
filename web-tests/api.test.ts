@@ -12,6 +12,7 @@ function fakeStore(calls: Calls): PlannerStore {
   const runs = new Map([[1, run(1)], [2, run(2)], [3, run(3, 'failed')]]);
   return {
     latestGoodRun: async () => runs.get(2)!,
+    latestRun: async () => runs.get(2)!,
     recentPassedRuns: async () => [runs.get(2)!, runs.get(1)!],
     getRun: async (id) => runs.get(id) ?? null,
     minmaxRows: async (id) => id === 2

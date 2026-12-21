@@ -78,6 +78,25 @@ def check_line(bs, item, yard):
     return next(ln for ln in bs.lines() if ln.in_check and ln.item == item and ln.yard == yard)
 
 
+def one_yard_conflict(rules):
+    """A made-up conflict like the old MM0665..MM0669 one (retired 2026-12-21, PR #40):
+    an item stocked at one other yard (stocked_at_one_yard) that also has an agreed
+    GJ hub default, so error 11 wants it on the hub sheet and error 6 forbids it."""
+    rules = copy.deepcopy(rules)
+    rules['hub_items'].append({
+        'rule_id': 'HBZQ1', 'hub_yard': MO, 'item': '^ZQ-CT', 'match_type': 'code_regex',
+        'category': 'Testvendor grid', 'spoke_yards': '', 'hub_role': 'stocked_at_one_yard',
+        'buyer': '', 'source_file': 'STATUS.md', 'source_ref': 'test', 'said_by': 'test',
+        'source_date': '2026-12-15', 'status': 'active', 'conflict_id': '', 'notes': '',
+        'decision_ref': '', 'pending_on': ''})
+    rules['minmax_overrides'].append({
+        'rule_id': 'MMZQ1', 'yard': GJ, 'item': 'ZQ-CT1', 'min_qty': '0', 'max_qty': '0',
+        'reason': 'made up', 'source_file': 'STATUS.md', 'source_ref': 'gj_hub_defaults.set.ZQ-CT1',
+        'said_by': 'test', 'source_date': '2026-12-15', 'status': 'active', 'conflict_id': '',
+        'notes': '', 'decision_ref': '', 'pending_on': ''})
+    return rules
+
+
 def retire(rules, ids):
     rules = copy.deepcopy(rules)
     for r in rules['hub_items']:
@@ -175,15 +194,27 @@ class TestHubAndStucco(unittest.TestCase):
         dxl = next(ln for ln in bs.lines() if ln.item == 'DXL216')
         self.assertEqual((dxl.kind, dxl.route.from_yard), ('transfer', GJ))
 
-    def test_hub_sheet_blocked_by_certainteed_conflict(self):
-        """Error 11 needs every GJ hub default on the hub sheet; error 6 blocks the
-        CertainTeed 0/0 ones (HB0048/HB0049). Rule 11: not picked, so the hub section
-        is blocked and its lines wait under Check before ordering."""
+    def test_hub_sheet_not_blocked_by_retired_one_yard_defaults(self):
+        """Max 2026-12-21 (PR #40): the one-yard GJ hub defaults (MM0665..MM0669,
+        0/0) are retired, so error 11 no longer asks for them on the hub sheet and
+        error 6 (HB0048 / HB0049: stocked at Montrose) has nothing to block."""
         bs = sheet(result(), O.HUB_SHEET)
+        self.assertEqual([s['section'] for s in bs.sections if s['blocked']], [])
+        self.assertFalse(bs.blocks)
+        ct = {r['item'] for r in RULES['minmax_overrides']
+              if r['rule_id'] in ('MM0665', 'MM0666', 'MM0667', 'MM0668', 'MM0669')}
+        self.assertEqual(len(ct), 5)
+        self.assertFalse(ct & {r['item'] for r in bs.hub_minmax})
+        self.assertFalse(ct & {ln.item for ln in bs.lines() if ln.yard == GJ})
+
+    def test_hub_sheet_blocked_by_a_one_yard_conflict(self):
+        """The check still blocks a real conflict (made-up rows): a GJ hub default
+        for an item stocked at another yard. Rule 11: not picked, so the hub section
+        is blocked and its lines wait under Check before ordering."""
+        bs = sheet(build(rules=one_yard_conflict(RULES)), O.HUB_SHEET)
         self.assertEqual([s['section'] for s in bs.sections if s['blocked']], ['hub'])
-        self.assertEqual({b['item'] for b in bs.blocks},
-                         {'BET197', 'EZCS12-12-15', 'EZCS2-12-12', 'EZCS4-12-12', 'WA14-14'})
-        self.assertEqual({b['check'] for b in bs.blocks}, {'hub_items'})
+        self.assertIn(('hub_items', 'ZQ-CT1'), {(b['check'], b['item']) for b in bs.blocks})
+        self.assertEqual({b['item'] for b in bs.blocks}, {'ZQ-CT1'})   # (no stock row: free_stock too)
         for ln in bs.lines():
             self.assertTrue(ln.in_check)
             self.assertIsNone(ln.line_amount)
@@ -200,7 +231,7 @@ class TestHubAndStucco(unittest.TestCase):
     def test_gj_hub_minmax_tab_lists_every_agreed_item(self):
         bs = sheet(result(), O.HUB_SHEET)
         items = {r['item']: r for r in bs.hub_minmax}
-        self.assertEqual(len(items), 38)
+        self.assertEqual(len(items), 33)          # 38 less the 5 retired defaults MM0665..MM0669 (PR #40)
         self.assertEqual((items['2310']['min'], items['2310']['max'], items['2310']['rule']),
                          (80, 160, 'MM0678'))
         self.assertEqual((items['W1']['min'], items['W1']['max']), (7400, 14800))
@@ -296,7 +327,10 @@ class TestGroupingAndTotals(unittest.TestCase):
         self.assertEqual((s['Lupita']['po_lines'], s['Lupita']['check_lines']), (2, 1))
         self.assertEqual(s['Lupita']['po_dollars'], 812)
         self.assertEqual(s['Edwin']['po_dollars'], 5040)
-        self.assertEqual(s[O.HUB_SHEET]['po_dollars'], 0)     # blocked: nothing counts
+        self.assertEqual(s[O.HUB_SHEET]['po_dollars'], 1800)  # not blocked since PR #40
+        blocked = build(rules=one_yard_conflict(RULES))
+        hub = next(x for x in O.summary(blocked)['sheets'] if x['sheet'] == O.HUB_SHEET)
+        self.assertEqual(hub['po_dollars'], 0)                # blocked: nothing counts
         start = O.start_rows(sheet(result(), 'Lupita'), '2026-12-15')
         self.assertIn(['', 'Glenwood - Lupita', 2, '$812', 0, 1, 0], [r[1] for r in start])
 
@@ -397,7 +431,7 @@ class TestXlsx(unittest.TestCase):
             self.assertIn('GJ hub min-max', names)
             rows = cells(z.read(f'xl/worksheets/sheet{names.index("GJ hub min-max") + 1}.xml'))
         self.assertEqual(rows[0], O.HUB_MINMAX_HEADER)
-        self.assertEqual(len(rows), 39)
+        self.assertEqual(len(rows), 34)           # header + 33 agreed items (PR #40)
 
     def test_sheet_names_are_valid(self):
         self.assertEqual(X.sheet_names(['a/b', 'x' * 40, 'A', 'a']),

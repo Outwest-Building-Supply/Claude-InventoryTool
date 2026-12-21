@@ -84,12 +84,18 @@ Nothing here makes drafts.json, an email draft or sends anything.
    in the rule's unit ($ = suggested x unit cost; % of a JM truck through
    jm_truck_factors; lb through item_weights; sheets / cartons as stock
    units). A group under its minimum is HOLD, never a ready PO: its lines go
-   to the tab's "Hold" band with the group total vs the minimum. A G-P group
-   under a full truck first becomes a transfer from a yard over its max, else
-   it is held. A group that cannot be fully counted and is not already over
-   the minimum goes to "Check before ordering". The lines left on the ready
-   PO tab carry vendor_rule and their counted amount, so check_vendor_minimum
-   runs on them. Open vendor stock POs (open_stock_pos: SV 846 / SV 908 with a
+   to the tab's "Hold" band with the group total vs the minimum. Groups are
+   per (rule, yard, buyer sheet): each buyer places their own PO, and each
+   sheet's check_vendor_minimum sees only its own lines, so a group is never
+   met by adding another buyer's lines (PR #40: a vendor split across two
+   sheets at one yard was neither held nor allowed). A VM0036 group under a full
+   truck (counted in bunks: qty / the item's pack_sizes bunk size, any mix of
+   sizes) first becomes a transfer from a yard over its max, else it is held.
+   A group that cannot be fully counted and is not already over the minimum
+   is held too, as "not confirmed" (never a ready PO). The lines left on the
+   ready PO tab carry vendor_rule and their counted amount, so
+   check_vendor_minimum runs on them; Hold and Check lines are never in that
+   check (they are not a draft), so they cannot block a sheet. Open vendor stock POs (open_stock_pos: SV 846 / SV 908 with a
    Supplier column) at the same yard and supplier are named on the line.
 
 5. Hub sheets (ER0071 / ER0072): the hub work goes out as two workbooks:
@@ -674,12 +680,50 @@ def build_order_sheets(inputs, items, run_date, rules=None, review_bistrack_belo
     by_sheet = {}
     for ln in lines:
         by_sheet.setdefault(ln.route.sheet, []).append(ln)
+    scopes = gj_hub_scopes(rules, items, HUB_INSULATION in by_sheet)
     for key in sorted(by_sheet, key=lambda k: (k in HUB_SHEETS + (COLORISTS, UNROUTED), k)):
-        out.sheets.append(_build_one(key, by_sheet[key], data, rules, run_date, yards))
+        out.sheets.append(_build_one(key, by_sheet[key], data, rules, run_date, yards,
+                                     scopes.get(key)))
     if HUB_SHEET not in by_sheet:
         # The hub sheet always carries the GJ hub min/max (error 11), even with no lines.
-        out.sheets.append(_build_one(HUB_SHEET, [], data, rules, run_date, yards))
+        out.sheets.append(_build_one(HUB_SHEET, [], data, rules, run_date, yards,
+                                     scopes.get(HUB_SHEET)))
     return out
+
+
+def gj_hub_default_items(rules):
+    """Items with a GJ hub default row (minmax_overrides source_ref
+    gj_hub_defaults, any status: check_gj_hub_minmax's scope) that still have a
+    row at GJ that is not retired (e.g. MM0678 replaced the retired default
+    for 2310). Items whose GJ rows are all retired (MM0665..MM0669, PR #40) are left out: nothing is agreed for them any more."""
+    rows = rules.get('minmax_overrides', [])
+    live = {r['item'] for r in rows if r['yard'] == GJ and r.get('status') != R.RETIRED}
+    return sorted({r['item'] for r in rows
+                   if r['yard'] == GJ and r.get('source_ref', '').startswith('gj_hub_defaults')
+                   and r['item'] in live})
+
+
+def gj_hub_workbook(item, d, rules):
+    """Which hub workbook an agreed GJ hub default belongs to: the insulation
+    one (Kaleo + Hugh, ER0071) when the item or its GJ hub_items rows say
+    insulation, else Hugh's ACT / grid one (ER0072). Same test as routing."""
+    cat = d.get('category') or ''
+    keys = {k.strip().lower() for k in (cat, d.get('hub_group') or '') if k and k != 'hub'}
+    _level, rows = _hub_rows(rules, item, keys, GJ)
+    return _Router.hub_sheet(d, rows)
+
+
+def gj_hub_scopes(rules, items, insulation_built):
+    """{hub sheet key: frozenset of GJ hub default items it must carry}.
+    PR #40: the hub work is two workbooks, so each checks only its own GJ hub
+    defaults; together they cover every one. When no insulation workbook is
+    built (no insulation lines tonight), Hugh's workbook carries them all."""
+    every = gj_hub_default_items(rules)
+    if not insulation_built:
+        return {HUB_SHEET: None}
+    ins = frozenset(i for i in every
+                    if gj_hub_workbook(i, items.get(i) or {}, rules) == HUB_INSULATION)
+    return {HUB_SHEET: frozenset(every) - ins, HUB_INSULATION: ins}
 
 
 # ---------------------------------------------------------------------------
@@ -785,9 +829,39 @@ def _pallet_cartons(rule):
     return R.number(m.group(1).replace(',', '')) / lim
 
 
+# Sheets per bunk when an item has no pack_sizes bunk row and the rule's unit
+# text names none ("N sheets per bunk"). Max 2026-12-21: VM0036 5/8" bunks are 40.
+DEFAULT_SHEETS_PER_BUNK = 40
+
+
+def _default_bunk(rule):
+    m = re.search(r'(\d+)\s*sheets per bunk', rule.get('unit') or '', re.I)
+    return R.number(m.group(1)) if m else DEFAULT_SHEETS_PER_BUNK
+
+
+def bunk_size(item, yard, rules, rule=None):
+    """(sheets per bunk, source) for an item: the active pack_sizes code /
+    code_regex rows with order_by 'bunk' (no yard, or this yard); none: the
+    default ("N sheets per bunk" in the rule's unit, else 40). Two different
+    sizes: (None, why), never picked (rule 11)."""
+    rows = [r for r in rules.get('pack_sizes', [])
+            if R.is_active(r) and r.get('match_type') in ('code', 'code_regex')
+            and (r.get('order_by') or '').lower() == 'bunk' and r.get('yard', '') in ('', yard)
+            and R.item_matches(r, item) and R.number(r.get('pack_qty'))]
+    sizes = sorted({R.number(r['pack_qty']) for r in rows})
+    if len(sizes) > 1:
+        return None, f'pack_sizes bunk rows disagree ({", ".join(sorted(r["rule_id"] for r in rows))})'
+    if sizes:
+        return sizes[0], next(r['rule_id'] for r in sorted(rows, key=lambda r: r['rule_id']))
+    return _default_bunk(rule or {}), 'default'
+
+
 def count_in_rule_unit(ln, rule, rules):
     """(amount in the rule's unit, why not) for one PO line."""
     kind, q = C._rule_unit(rule), ln.suggested
+    if kind == 'bunk':
+        size, why = bunk_size(ln.item, ln.yard, rules, rule)
+        return (q / size, '') if size else (None, why)
     if kind == 'usd':
         amt = ln.line_amount
         return (amt, '') if amt is not None else (None, 'no unit cost')
@@ -824,8 +898,9 @@ def hold_reason(rule, name, total):
         return (f'HOLD: {name} at {round(total):.0f}% of truck ({lim:.0f}% full truck required, '
                 f'{rid})')
     if rule.get('limit_type') in ('full_truck_min', 'full_truck'):
+        what = f'{_fmt(total)} bunks' if kind == 'bunk' else _fmt(total)
         return (f'HOLD: under {name} full-truck minimum ({_fmt(lim)} {unit}, {rid}); '
-                f'{_fmt(total)} on this order')
+                f'{what} on this order')
     return f'HOLD: under {name} minimum {_fmt(lim)} {unit} ({_fmt(total)} on this order; {rid})'
 
 
@@ -886,13 +961,24 @@ def _transfer_instead(ln, rule, d, data, router, overrides):
     return rt, give, on_hand
 
 
+def unconfirmed_reason(rule, name, total, missing):
+    rid, lim, unit = rule['rule_id'], R.number(rule.get('minimum')), rule.get('unit') or ''
+    counted = f'${total:,.2f}' if C._rule_unit(rule) == 'usd' else _fmt(total)
+    return (f'HOLD: {name} minimum {_fmt(lim)} {unit} not confirmed ({rid}): {counted} counted, '
+            f'{len(missing)} line(s) could not be counted ({"; ".join(sorted(set(missing)))}); '
+            f'never a ready PO under the minimum')
+
+
 def apply_vendor_minimums(lines, items, rules, data, router, overrides, groups=None):
-    """Group the ready PO lines by (vendor rule, yard), count each group in the
-    rule's unit and HOLD the groups under the minimum (never a ready PO). G-P
-    (transfer_fallback) first turns lines into transfers from a yard over its
-    max. Groups that cannot be fully counted and are under the minimum by what
-    could be counted go to "Check before ordering". Lines in groups that meet
-    the minimum keep vendor_rule and their counted amount for the check.
+    """Group the ready PO lines by (vendor rule, yard, buyer sheet), count each
+    group in the rule's unit and HOLD the groups under the minimum (never a
+    ready PO). Per buyer sheet because each buyer places their own PO and each
+    sheet's vendor_order section is checked on its own: lines on another
+    sheet never fill this sheet's minimum. VM0036 (transfer_fallback) first
+    turns lines into transfers from a yard over its max. Groups that cannot be
+    fully counted and are under the minimum by what could be counted are held
+    as "not confirmed". Lines in groups that meet the minimum keep vendor_rule
+    and their counted amount for the check.
     Every PO line also gets a note when its yard already has an open stock PO
     with the same supplier. Changes the lines in place."""
     groups = VENDOR_GROUPS if groups is None else groups
@@ -905,9 +991,9 @@ def apply_vendor_minimums(lines, items, rules, data, router, overrides, groups=N
         rule = by_id.get(ln.vendor_rule)
         if rule is None or rule.get('limit_type') not in C._TOTAL_MIN_TYPES:
             continue
-        grouped.setdefault((ln.vendor_rule, ln.yard), []).append(ln)
+        grouped.setdefault((ln.vendor_rule, ln.yard, ln.route.sheet), []).append(ln)
 
-    for (rid, yard), gl in sorted(grouped.items()):
+    for (rid, yard, _sheet), gl in sorted(grouped.items()):
         rule, g = by_id[rid], groups[rid]
         name = g.get('name') or rule['vendor'].split(' (')[0]
         lim = R.number(rule.get('minimum'))
@@ -924,11 +1010,11 @@ def apply_vendor_minimums(lines, items, rules, data, router, overrides, groups=N
             continue
         pos = _open_pos(data, yard, gl[0].raw_vendor)
         if missing:
+            reason = unconfirmed_reason(rule, name, total, missing)
+            if pos:
+                reason += f'; {_open_po_note(pos)}: add these lines to it'
             for ln in gl:
-                ln.check_reasons.append(
-                    f'{rid} {name}: minimum {_fmt(lim)} {rule.get("unit")} not confirmed: '
-                    f'{_fmt(total)} counted, {len(missing)} line(s) could not be counted '
-                    f'({"; ".join(sorted(set(missing)))}); never a ready PO under the minimum')
+                ln.hold_reasons.append(reason)
             continue
         held = gl
         if g.get('transfer_fallback'):
@@ -1102,21 +1188,25 @@ def _key(dl):
     return (dl.item, dl.yard, dl.from_yard)
 
 
-def _run(lines, sheet_type, data, rules, run_date, hub_yard='', extra=()):
-    """build_sheet on these lines. Returns (SheetResult, {key: result line})."""
+def _run(lines, sheet_type, data, rules, run_date, hub_yard='', extra=(), gj_scope=None):
+    """build_sheet on these lines. Returns (SheetResult, {key: result line}).
+    gj_scope: the GJ hub default items a hub workbook must carry (None: all)."""
     dls = [_draft_line(ln, sheet_type, sheet_type == S.HUB) for ln in lines] + list(extra)
-    sheet = S.Sheet(sheet_type, run_date, dls, hub_yard)
+    sheet = S.Sheet(sheet_type, run_date, dls, hub_yard, gj_hub_scope=gj_scope)
     items = sorted({dl.item for dl in dls})
     res = S.build_sheet(sheet, data.inputs_for(items), rules, suggest=True)
     return res, {_key(dl): dl for dl in res.lines}
 
 
-def _gj_hub_reference(rules, shown):
-    """GJ hub min/max rows (check_gj_hub_minmax scope) and reference draft lines
-    for the ones not already shown on an order line."""
+def _gj_hub_reference(rules, shown, scope_items=None):
+    """GJ hub min/max rows (check_gj_hub_minmax scope, limited to scope_items
+    when given) and reference draft lines for the ones not already shown on an
+    order line. Retired-only defaults are left out."""
     active = _active_overrides(rules)
+    keep = set(gj_hub_default_items(rules))
     scope = sorted({(r['yard'], r['item']) for r in rules.get('minmax_overrides', [])
-                    if r['yard'] == GJ and r.get('source_ref', '').startswith('gj_hub_defaults')})
+                    if r['yard'] == GJ and r.get('source_ref', '').startswith('gj_hub_defaults')
+                    and r['item'] in keep and (scope_items is None or r['item'] in scope_items)})
     rows, extra = [], []
     for yard, item in scope:
         act = active.get((yard, item), [])
@@ -1133,7 +1223,7 @@ def _gj_hub_reference(rules, shown):
     return rows, extra
 
 
-def _build_one(key, lines, data, rules, run_date, yards):
+def _build_one(key, lines, data, rules, run_date, yards, gj_scope=None):
     lines = sorted(lines, key=lambda ln: (ln.route.tab, ln.yard, ln.item))
     who = {HUB_SHEET: 'Hugh', HUB_INSULATION: 'Kaleo + Hugh', COLORISTS: 'Colorists',
            UNROUTED: 'Unrouted review'}.get(key, key)
@@ -1160,19 +1250,23 @@ def _build_one(key, lines, data, rules, run_date, yards):
                 ln.check_reasons.append(ln.route.review)
 
     # Order sections.
-    if key == HUB_SHEET:
-        shown = {ln.item: ln.route.tab for ln in draft if ln.yard == GJ and ln.min is not None}
-        bs.hub_minmax, extra = _gj_hub_reference(rules, shown)
+    if key in HUB_SHEETS:
+        # Each hub workbook carries (and checks) its own GJ hub defaults (PR #40).
+        if key == HUB_SHEET or gj_scope is not None:
+            shown = {ln.item: ln.route.tab for ln in draft if ln.yard == GJ and ln.min is not None}
+            bs.hub_minmax, extra = _gj_hub_reference(rules, shown, gj_scope)
+        else:
+            extra = ()
         sections = [('hub', S.HUB, draft, extra)]
-    elif key == HUB_INSULATION:
-        sections = [('hub', S.HUB, draft, ())]
     else:
         sections = [('vendor_order', S.VENDOR_ORDER, [ln for ln in draft if ln.kind == 'po'], ()),
                     ('transfer', S.TRANSFER, [ln for ln in draft if ln.kind == 'transfer'], ())]
     for name, st, sl, extra in sections:
         if not sl and not extra:
             continue
-        res, back = _run(sl, st, data, rules, run_date, GJ if st == S.HUB else '', extra)
+        scope = (gj_scope if gj_scope is not None or key != HUB_INSULATION else frozenset())
+        res, back = _run(sl, st, data, rules, run_date, GJ if st == S.HUB else '', extra,
+                         scope if st == S.HUB else None)
         bs.sections.append({'section': name, 'checks_run': res.checks_run,
                             'checks_not_run': res.checks_not_run, 'blocked': res.blocked})
         for msg in res.review:

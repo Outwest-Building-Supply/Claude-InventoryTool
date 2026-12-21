@@ -9,7 +9,8 @@
 
 import { parseRunId, resolveArtifact, SIGNED_URL_SECONDS } from '../artifacts.ts';
 import { diffRuns } from '../diff.ts';
-import type { MinmaxRow, OrderLine, PlannerRun, Section, SheetArtifact } from '../types.ts';
+import { failedRunNotice } from '../runNotice.ts';
+import type { MinmaxRow, OrderLine, PlannerRun, RunPayload, Section, SheetArtifact } from '../types.ts';
 import { SECTIONS } from '../types.ts';
 
 export interface AuthUser {
@@ -27,6 +28,8 @@ export interface OrderFilters {
  * src/lib/server/store.ts (supabase-js, service role, paged reads). */
 export interface PlannerStore {
   latestGoodRun(): Promise<PlannerRun | null>;
+  /** Newest run of any status (view latest_planner_run). */
+  latestRun(): Promise<PlannerRun | null>;
   recentPassedRuns(limit: number): Promise<PlannerRun[]>;
   getRun(runId: number): Promise<PlannerRun | null>;
   minmaxRows(runId: number): Promise<MinmaxRow[]>;
@@ -89,8 +92,15 @@ export async function handleRun(_req: Request, deps: HandlerDeps): Promise<Respo
   if (!g.ok) return g.res;
   try {
     const store = deps.store();
-    const [latest, recent] = await Promise.all([store.latestGoodRun(), store.recentPassedRuns(30)]);
-    return json({ latest, recent, user: { email: g.user.email } });
+    // latestRun() only feeds the failed-run notice: if it fails, the main
+    // data still loads and the notice is left off.
+    const [latest, recent, newest] = await Promise.all([
+      store.latestGoodRun(),
+      store.recentPassedRuns(30),
+      (async () => store.latestRun())().catch(() => null),
+    ]);
+    const body: RunPayload = { latest, recent, latest_failed: failedRunNotice(newest, latest), user: { email: g.user.email } };
+    return json(body);
   } catch {
     return serverError('run');
   }

@@ -555,7 +555,7 @@ class TestOrderSheets(unittest.TestCase):
     def test_not_judged_count_split(self):
         old = self.build().counts
         n = old.get(O.NOT_JUDGED_NO_PLANNER, 0)
-        self.assertEqual(n, 5)
+        self.assertEqual(n, 10)   # 5 + the 5 GJ items whose 0/0 defaults MM0665..MM0669 are retired (PR #40)
         new = self.build([]).counts
         self.assertNotIn(O.NOT_JUDGED_NO_PLANNER, new)
         self.assertEqual(new.get(O.NOT_JUDGED_NOT_IN_PLANNER), n)
@@ -572,7 +572,7 @@ class TestOrderSheets(unittest.TestCase):
         self.assertEqual(ln.seller, 'Slow')                      # abc_by_yard beats abc
         self.assertIn('planner', ln.suggestion['rule_ids'])
         self.assertEqual(ln.suggestion['qty'], 28)               # 30 - 2
-        self.assertEqual(res.counts.get(O.NOT_JUDGED_NOT_IN_PLANNER), 4)
+        self.assertEqual(res.counts.get(O.NOT_JUDGED_NOT_IN_PLANNER), 9)   # 4 + 5 (PR #40)
         # A planner line with no number goes under Check before ordering with the reason.
         res = self.build([{'yard': y, 'item': ITEM, 'min': None, 'max': None, 'stock': True,
                            'source': 'planner'}])

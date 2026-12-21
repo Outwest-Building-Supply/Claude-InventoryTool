@@ -867,6 +867,9 @@ class Sheet:
     lines: list
     hub_yard: str = ''         # hub sheets only
     email: dict = None         # draft email for check_email_recipients, or None
+    # gj_hub_minmax: the GJ hub default items this sheet must show (None: all of
+    # them). A split hub workbook checks only its own scope (PR #40).
+    gj_hub_scope: frozenset = None
 
 
 def sheet_from_dict(data):
@@ -1316,7 +1319,8 @@ def _run_gj_hub_minmax(sheet, inputs, rules, out, covered, state):
             continue
         shown.setdefault(key, (ln.sheet_min, ln.sheet_max))
     sheet_minmax = {k: v for k, v in shown.items() if v is not None}
-    out.add_result(C.check_gj_hub_minmax(sheet_minmax, rules['minmax_overrides'], GJ_HUB), covered)
+    out.add_result(C.check_gj_hub_minmax(sheet_minmax, rules['minmax_overrides'], GJ_HUB,
+                                         scope_items=sheet.gj_hub_scope), covered)
     return True
 
 

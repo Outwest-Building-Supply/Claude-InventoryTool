@@ -98,13 +98,14 @@ _RULE_UNITS = (
     ('cartons', 'ctn'), ('carton', 'ctn'), ('full pallets', 'pallet'),
     ('pallets', 'pallet'), ('lb', 'lb'), ('$', 'usd'), ('%', 'pct'),
     ('pails', 'pail'), ('bags', 'bag'), ('sheets', 'sheet'), ('panels', 'panel'),
-    ('bundles', 'bundle'),
+    ('bundles', 'bundle'), ('bunks', 'bunk'), ('bunk', 'bunk'),
 )
 _LINE_UNITS = {
     'ctn': 'ctn', 'carton': 'ctn', 'cartons': 'ctn', 'pallet': 'pallet',
     'pallets': 'pallet', 'lb': 'lb', 'usd': 'usd', '$': 'usd', 'pail': 'pail',
     'pails': 'pail', 'bag': 'bag', 'bags': 'bag', 'sheet': 'sheet', 'sheets': 'sheet',
     'panel': 'panel', 'panels': 'panel', 'bundle': 'bundle', 'bundles': 'bundle',
+    'bunk': 'bunk', 'bunks': 'bunk',
     'unit': 'stock unit', 'each': 'stock unit', 'ea': 'stock unit',
     'stock unit': 'stock unit', 'pct': 'pct', '%': 'pct',
 }
@@ -749,7 +750,8 @@ def _active_by_key(minmax_overrides):
     return out
 
 
-def check_gj_hub_minmax(sheet_minmax, minmax_overrides, hub_yard='Grand Junction'):
+def check_gj_hub_minmax(sheet_minmax, minmax_overrides, hub_yard='Grand Junction',
+                        scope_items=None):
     """GJ hub min/max: block GJ hub items whose agreed active min/max is
     missing from the sheet or differs from it; flag items whose rows are open
     questions or pending (never use them). values['applied'] maps
@@ -761,11 +763,18 @@ def check_gj_hub_minmax(sheet_minmax, minmax_overrides, hub_yard='Grand Junction
     status, at the hub yard. The value used is the one active row for that
     yard and item, whatever its source (so MM0678 replaces the retired
     MM0640 for 2310). Any other sheet line at the hub yard is also compared
-    with its active row where one exists."""
+    with its active row where one exists.
+
+    scope_items (PR #40): the GJ hub default items this sheet must carry when
+    the hub work is split over several workbooks (insulation; ACT / grid and
+    the rest). None: every GJ hub default. Items outside it are not required
+    here (the other workbook carries them), but any of them shown on this
+    sheet is still compared with its agreed row."""
     result = CheckResult('gj_hub_minmax')
     active = _active_by_key(minmax_overrides)
     scope = sorted({(r['yard'], r['item']) for r in minmax_overrides
-                    if r['yard'] == hub_yard and r.get('source_ref', '').startswith('gj_hub_defaults')})
+                    if r['yard'] == hub_yard and r.get('source_ref', '').startswith('gj_hub_defaults')
+                    and (scope_items is None or r['item'] in scope_items)})
     keys = scope + sorted(k for k in sheet_minmax if k[0] == hub_yard and k not in scope)
     applied = {}
     for key in keys:

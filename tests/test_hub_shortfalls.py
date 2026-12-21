@@ -258,13 +258,14 @@ class TestHubRowWithoutMinMax(unittest.TestCase):
 
 class TestWeeklyFixture(unittest.TestCase):
 
-    def test_hub_rows_follow_the_formula_and_hub_block_stays(self):
+    def test_hub_rows_follow_the_formula_and_hub_not_blocked(self):
         with open(WEEKLY) as f:
             data = json.load(f)
         res = O.build_order_sheets(S.inputs_from_fixture(data), data['items'], data['run_date'],
                                    BASE_RULES)
         hub = next(bs for bs in res.sheets if bs.key == O.HUB_SHEET)
-        self.assertEqual([s['section'] for s in hub.sections if s['blocked']], ['hub'])
+        # PR #40: the GJ hub defaults MM0665..MM0669 that blocked it are retired.
+        self.assertEqual([s['section'] for s in hub.sections if s['blocked']], [])
         rows = [ln for bs in res.sheets for ln in bs.lines()
                 if 'position_after_transfers' in ln.suggestion['figures']]
         self.assertTrue(rows)
